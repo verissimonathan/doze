@@ -7,8 +7,11 @@ Planeje um ciclo de 12 semanas, acompanhe seus compromissos e revise os resultad
 | Versão | Acesso | Código |
 | --- | --- | --- |
 | Aplicação completa para instalar | Docker Compose, com PostgreSQL, MCP e LangGraph | [main](https://github.com/verissimonathan/doze/tree/main) |
-| Interface original | [Demonstração na Vercel](https://doze-2027.vercel.app/) | [preview/web](https://github.com/verissimonathan/doze/tree/preview/web) |
+| Piloto com Neon | [Criar conta ou entrar](https://doze-2027.vercel.app/) | [cloud/neon](https://github.com/verissimonathan/doze/tree/cloud/neon) |
+| Interface original | [Demonstração na Vercel](https://doze-preview-2027.vercel.app/) | [preview/web](https://github.com/verissimonathan/doze/tree/preview/web) |
 | Proposta de design | [Protótipo navegável](https://doze-design.vercel.app/) e [revisão das telas](https://doze-design.vercel.app/revisao.html) | [design/v2](https://github.com/verissimonathan/doze/tree/design/v2) |
+
+No piloto com Neon, crie uma conta para manter seu plano entre sessões. A opção de demonstração expira em 24 horas. Os agentes usam textos locais e a verificação de agendamentos depende do acesso ao app. Para processamento contínuo, MCP e LangGraph, use a instalação Docker.
 
 As duas prévias usam dados temporários. Na interface original, o planejamento fica na aba atual e é possível exportá-lo em Configurações. A proposta de design usa exemplos interativos. Ambas funcionam sem cadastro e sem chamadas a modelos externos. A instalação completa segue abaixo.
 
@@ -44,7 +47,7 @@ A configuração padrão só publica portas no loopback. Para um piloto remoto, 
 - **Modelos** — escolha OpenAI ou Anthropic ao criar o agente. A chave própria e os dados de contexto são enviados ao provedor durante a execução. Há limite de mil tokens de saída por chamada e registro de uso. Monitore cobrança no provedor. Não há teto financeiro agregado.
 - **Lembretes** — a caixa interna funciona sem configuração. SMTP_URL e SMTP_FROM habilitam e-mail. As mensagens são tentadas uma vez.
 - **Instagram** — a integração começa desligada. Configure uma conta profissional vinculada ao usuário no Composio e siga o guia. Use mídia pública imutável. Faça a primeira publicação em conta de teste com autorização explícita.
-- **Operação** — inspecione `docker compose ps`, `docker compose logs --tail=50 worker` e `GET /health` no app. A arquitetura atual atende um piloto privado. A versão cloud gerenciada não foi publicada.
+- **Operação** — inspecione `docker compose ps`, `docker compose logs --tail=50 worker` e `GET /health` no app. A arquitetura atual atende um piloto privado. O piloto hospedado é mantido na branch cloud/neon.
 
 ## Desenvolvimento
 
