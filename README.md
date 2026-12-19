@@ -2,6 +2,16 @@
 
 Planeje um ciclo de 12 semanas, acompanhe seus compromissos e revise os resultados com ajuda de agentes. A mesma instalação atende o navegador, a API e clientes MCP.
 
+## Compare as versões
+
+| Versão | Acesso | Código |
+| --- | --- | --- |
+| Aplicação completa para instalar | Docker Compose, com PostgreSQL, MCP e LangGraph | [main](https://github.com/verissimonathan/doze/tree/main) |
+| Interface original | [Demonstração na Vercel](https://doze-2027.vercel.app/) | [preview/web](https://github.com/verissimonathan/doze/tree/preview/web) |
+| Proposta de design | [Protótipo navegável](https://doze-design.vercel.app/) e [revisão das telas](https://doze-design.vercel.app/revisao.html) | [design/v2](https://github.com/verissimonathan/doze/tree/design/v2) |
+
+As duas prévias usam dados temporários. Na interface original, o planejamento fica na aba atual e é possível exportá-lo em Configurações. A proposta de design usa exemplos interativos. Ambas funcionam sem cadastro e sem chamadas a modelos externos. A instalação completa segue abaixo.
+
 ![Hoje no Doze, em uma conta de demonstração](docs/hoje.png)
 
 ## Rodar localmente
