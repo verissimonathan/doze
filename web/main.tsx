@@ -1,3 +1,4 @@
+import { preview as api, download } from "./preview.ts";
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -53,23 +54,6 @@ const logo = (
     Doze
   </strong>
 );
-async function api(path = "state", body?: any) {
-  const res = await fetch(
-    "/api/" + path,
-    body
-      ? {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }
-      : {},
-  );
-  if (res.status === 401 && path === "state") return null;
-  if (path === "logout" && res.ok) return null;
-  const data = await res.json();
-  if (!res.ok) throw Error(data.error || "Não foi possível salvar.");
-  return data;
-}
 type Row = Record<string, any>;
 function App() {
   const [s, set] = useState<any>(),
@@ -141,10 +125,7 @@ function App() {
         path,
         path === "actions" ? { ...data, action } : data,
       );
-      if (path === "tokens") {
-        K(result.token);
-        set(await api());
-      } else {
+      {
         set(result);
         open();
         if (
@@ -242,27 +223,29 @@ function App() {
             </button>
           </article>
           <article>
-            <h2>{reg ? "Crie sua conta" : "Entrar no Doze"}</h2>
-            {form(
-              "",
-              reg ? "Criar conta" : "Entrar",
-              <>
-                {reg && field("name", "Nome")}
-                {field("email", "E-mail", "email")}
-                {field("password", "Senha", "password", "", true, {
-                  minLength: reg ? 8 : 1,
-                })}
-              </>,
-              reg ? "register" : "login",
-              reg ? { timezone: tz } : {},
-            )}
-            {warning}
+            <h2>Seu plano de 12 semanas</h2>
+            <p>
+              Esta demonstração guarda as alterações apenas nesta aba. Os
+              agentes usam exemplos locais enquanto ela estiver aberta.
+            </p>
             <button
-              className="link"
-              onClick={() => open(reg ? "" : "register")}
+              className="primary"
+              disabled={busy}
+              onClick={() => submit("", {}, "start")}
             >
-              {reg ? "Já tenho uma conta" : "Criar conta"}
+              Começar do zero
             </button>
+            <p>
+              <a href="https://doze-design.vercel.app/">
+                Conhecer o novo design
+              </a>
+            </p>
+            <p>
+              <a href="https://github.com/verissimonathan/doze">
+                Código e instalação completa
+              </a>
+            </p>
+            {warning}
           </article>
         </section>
       </main>
@@ -846,9 +829,7 @@ function App() {
                 Leve seus ciclos, objetivos, compromissos e revisões para outra
                 instalação. A importação cria cópias com lembretes desligados.
               </p>
-              <a href="/api/export" download>
-                Exportar planejamento
-              </a>
+              <button onClick={download}>Exportar planejamento</button>
               <label>
                 Importar planejamento
                 <input
@@ -869,16 +850,8 @@ function App() {
               </label>
             </article>
             <article>
-              <h2>Acesso à API</h2>
-              {s.tokens.map((t: Row) => (
-                <div className="line" key={t.id}>
-                  {t.name} · {t.scope}
-                  <button onClick={() => submit("revokeToken", { id: t.id })}>
-                    Revogar
-                  </button>
-                </div>
-              ))}
-              {plus("Novo token", () => open("Novo token"))}
+              <h2>Modo demonstração</h2>
+              <p>Os dados são temporários. Exporte seu plano antes de sair.</p>
             </article>
             <button onClick={() => submit("", {}, "logout")}>
               <LogOut />
@@ -1099,8 +1072,6 @@ function App() {
                     Provedor
                     <select name="provider" onChange={(e) => V(e.target.value)}>
                       <option value="local">Local</option>
-                      <option value="openai">OpenAI</option>
-                      <option value="anthropic">Anthropic</option>
                     </select>
                   </label>
                   {provider !== "local" && (

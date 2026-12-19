@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { randomUUID as id } from "node:crypto";
+const id = () => crypto.randomUUID();
 export class Problem extends Error {
   status: number;
   constructor(message: string, status = 400) {
@@ -354,7 +354,7 @@ export function action(
       enqueue(p, find(p.agents, b.id));
       break;
     case "publish": {
-      if (process.env.ENABLE_PUBLISHING !== "true")
+      if (undefined !== "true")
         throw new Problem("Integração desativada", 403);
       const r = find(p.runs, b.id),
         a = find(p.agents, r.agentId);
@@ -412,7 +412,7 @@ export function view(s: Space, email: string) {
     vision,
   }));
   return {
-    publishing: process.env.ENABLE_PUBLISHING === "true",
+    publishing: undefined === "true",
     user: { name: s.name, timezone: s.timezone, email },
     cycle: find(cycles, p.id),
     cycles,
