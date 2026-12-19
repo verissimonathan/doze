@@ -1,8 +1,13 @@
+import { Agents } from "./Agents";
+import { Access, Planning, Connections } from "./Extensions";
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Sun,
-  Sunrise,
+  Moon,
+  Search,
+  PanelsTopLeft,
+  ListChecks,
   CalendarDays,
   Target,
   Orbit,
@@ -50,7 +55,20 @@ const format = (
     .replaceAll(".", "");
 const logo = (
   <strong className="logo">
-    <Sunrise />
+    <svg viewBox="-22 -22 44 44" aria-hidden="true">
+      {Array.from({ length: 12 }, (_, i) => (
+        <rect
+          key={i}
+          x="-2.7"
+          y="-21"
+          width="5.4"
+          height="13"
+          rx="2.7"
+          fill={i < 4 ? "#d54f23" : "#ed7945"}
+          transform={`rotate(${30 * i})`}
+        />
+      ))}
+    </svg>
     Doze
   </strong>
 );
@@ -82,12 +100,28 @@ function App() {
     [busy, B] = useState(false),
     [menu, N] = useState(false),
     [token, K] = useState(""),
-    [provider, V] = useState("local");
+    [filter, F] = useState(0),
+    [query, Q] = useState(""),
+    [dark, D] = useState(() =>
+      localStorage.theme
+        ? localStorage.theme === "dark"
+        : matchMedia("(prefers-color-scheme: dark)").matches,
+    );
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  }, [dark]);
+  useEffect(() => {
+    if (!modal || !s) return;
+    const dialog = document.querySelector<HTMLDialogElement>("dialog.overlay");
+    dialog?.showModal();
+    dialog?.querySelector<HTMLInputElement>("input,textarea")?.focus();
+    return () => dialog?.close();
+  }, [modal, !!s]);
   function open(name = "", row: Row = {}) {
     E("");
     M(name);
     I(row);
-    V("local");
+    Q("");
     K("");
   }
   function go(n: number) {
@@ -121,7 +155,16 @@ function App() {
         : 60000,
     );
     function escape(e: KeyboardEvent) {
-      if (e.key === "Escape") {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === "k" &&
+        s &&
+        !document.querySelector("dialog[open]")
+      ) {
+        e.preventDefault();
+        open("Buscar");
+      }
+      if (e.key === "Escape" && s) {
         N(false);
         M("");
       }
@@ -171,8 +214,13 @@ function App() {
       onSubmit={(e) => {
         e.preventDefault();
         const fields: Row = Object.fromEntries(new FormData(e.currentTarget));
+
         for (const k of ["current", "target", "day", "reminder"])
           if (k in fields) fields[k] = Number(fields[k]);
+        if ("duration" in fields) {
+          fields.duration = Number(fields.duration);
+          fields.requireEvidence = Boolean(fields.requireEvidence);
+        }
         if (fields.repeat) fields.repeat = true;
         submit(action, { ...fields, ...extra }, path);
       }}
@@ -218,6 +266,12 @@ function App() {
         {error && <button onClick={() => location.reload()}>Recarregar</button>}
       </center>
     );
+  if (/^#(verify|reset)=/.test(location.hash))
+    return (
+      <main>
+        <Access state={s} />
+      </main>
+    );
   if (!s) {
     const reg = modal === "register";
     return (
@@ -249,6 +303,7 @@ function App() {
                 24 horas.
               </small>
             )}
+            <Access state={s} />
             <h2>{reg ? "Crie sua conta" : "Entrar no Doze"}</h2>
             {form(
               "",
@@ -296,6 +351,27 @@ function App() {
     : planned.length
       ? Math.round((done / planned.length) * 100)
       : null;
+  const agenda = daily(today),
+    pending = agenda.filter((t: Row) => !t.done).length;
+  const hour = Number(
+    new Intl.DateTimeFormat("en-GB", {
+      hour: "numeric",
+      hourCycle: "h23",
+      timeZone: user.timezone,
+    }).format(new Date()),
+  );
+  const themeButton = (
+    <button
+      aria-label="Modo escuro"
+      aria-pressed={dark}
+      onClick={() => {
+        localStorage.theme = dark ? "light" : "dark";
+        D(!dark);
+      }}
+    >
+      {dark ? <Sun /> : <Moon />}
+    </button>
+  );
   const waiting = runs.filter((r: Row) => r.status === "waiting").length;
   const goal = (id: string) => goals.find((g: Row) => g.id === id);
   const create = () =>
@@ -351,34 +427,45 @@ function App() {
   );
   const list = (d: string) => (
     <>
-      {daily(d).map((t: Row) => (
-        <div key={t.id} className={"task " + (t.done ? "done" : "")}>
-          <button
-            aria-label={(t.done ? "Reabrir " : "Concluir ") + t.title}
-            className="check"
-            onClick={() => submit("complete", { id: t.id, done: !t.done })}
-          >
-            {t.done && <Check />}
-          </button>
-          <button
-            className="taskbody"
-            disabled={!t.extra && (s.confirmed?.includes(w) || !!review)}
-            onClick={() => open("Editar compromisso", t)}
-          >
-            <span>
-              <b>{t.title}</b>
-              <small>
-                {goal(t.goalId)?.title || "Pessoal"}
-                {t.extra ? " · Extra" : ""}
-              </small>
-            </span>
-            <time>
-              <Clock3 />
-              {t.time}
-            </time>
-          </button>
-        </div>
-      ))}
+      {daily(d)
+        .filter(
+          (t: Row) =>
+            page !== 0 || !filter || Boolean(t.done) === (filter === 2),
+        )
+        .map((t: Row) => (
+          <div key={t.id} className={"task " + (t.done ? "done" : "")}>
+            <button
+              aria-label={(t.done ? "Reabrir " : "Concluir ") + t.title}
+              className="check"
+              onClick={() =>
+                !t.done && t.requireEvidence
+                  ? open("Registrar evidência", t)
+                  : submit("complete", { id: t.id, done: !t.done })
+              }
+            >
+              {t.done && <Check />}
+            </button>
+            <button
+              className="taskbody"
+              disabled={!t.extra && (s.confirmed?.includes(w) || !!review)}
+              onClick={() => open("Editar compromisso", t)}
+            >
+              <span>
+                <b>{t.title}</b>
+                <small>
+                  {goal(t.goalId)?.title || "Pessoal"}
+                  {t.duration ? " · " + t.duration + " min" : ""}
+                  {t.evidence && <small>{t.evidence}</small>}
+                  {t.extra ? " · Extra" : ""}
+                </small>
+              </span>
+              <time>
+                <Clock3 />
+                {t.time}
+              </time>
+            </button>
+          </div>
+        ))}
       {!daily(d).length && (
         <button
           className="link"
@@ -449,20 +536,45 @@ function App() {
   return (
     <>
       <aside className={menu ? "show" : ""}>
+        <button
+          className="mobile"
+          aria-label="Fechar menu"
+          onClick={() => N(false)}
+        >
+          <X />
+        </button>
         {logo}
+        <button
+          className="find"
+          onClick={() => {
+            N(false);
+            open("Buscar");
+          }}
+        >
+          <Search />
+          Buscar <kbd>⌘ K</kbd>
+        </button>
         <nav>
           {pages.map((p, i) => {
             const Icon = icons[i];
             return (
-              <button
-                className={page === i ? "active" : ""}
-                key={p}
-                onClick={() => go(i)}
-              >
-                <Icon />
-                {p}
-                {i === 5 && waiting > 0 && <em>{waiting}</em>}
-              </button>
+              <React.Fragment key={p}>
+                {(i === 0 || i === 5) && (
+                  <small className="category">
+                    {i ? "Assistentes" : "Planejamento"}
+                  </small>
+                )}
+                <button
+                  aria-current={page === i ? "page" : undefined}
+                  className={page === i ? "active" : ""}
+                  key={p}
+                  onClick={() => go(i)}
+                >
+                  <Icon />
+                  {p}
+                  {i === 5 && waiting > 0 && <em>{waiting}</em>}
+                </button>
+              </React.Fragment>
             );
           })}
         </nav>
@@ -475,10 +587,19 @@ function App() {
       {menu && <div className="shade" onClick={() => N(false)} />}
       <main>
         <header>
-          <button className="mobile" aria-label="Menu" onClick={() => N(true)}>
-            <Menu />
+          <div className="crumb">
+            <PanelsTopLeft /> Meu espaço <ChevronRight />
+            <b>{pages[page]}</b>
+          </div>
+          <div className="mobile">{logo}</div>
+          <button
+            className="mobile"
+            aria-label="Buscar"
+            onClick={() => open("Buscar")}
+          >
+            <Search />
           </button>
-          <b>{pages[page]}</b>
+          {themeButton}
           <button
             className="bell"
             aria-label="Notificações"
@@ -487,7 +608,13 @@ function App() {
             <Bell />
             {notifications.some((n: Row) => !n.read) && <em />}
           </button>
-          {plus("Novo compromisso", create)}
+          <div className="desktop">
+            {page === 2
+              ? newGoal
+              : page === 3
+                ? plus("Novo ciclo", () => open("Novo ciclo"))
+                : plus("Novo compromisso", create)}
+          </div>
         </header>
         {page === 0 ? (
           <article className="hero">
@@ -498,15 +625,20 @@ function App() {
                 month: "long",
               })}
             </small>
-            <h1>Olá, {user.name.split(" ")[0]}.</h1>
+            <h1>
+              {hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite"},{" "}
+              {user.name.split(" ")[0]}.
+            </h1>
+            <p>
+              {pending
+                ? `Você tem ${pending} compromisso${pending === 1 ? "" : "s"} pela frente.`
+                : agenda.length
+                  ? "Você concluiu a agenda de hoje."
+                  : "Sua agenda está livre hoje."}
+            </p>
             <button onClick={() => go(3)}>
               Semana {w} de 12 <ChevronRight />
             </button>
-            <div className="segments">
-              {Array.from({ length: 12 }, (_, i) => (
-                <div key={i} className={i < w ? "filled" : ""} />
-              ))}
-            </div>
           </article>
         ) : (
           <h1>{pages[page]}</h1>
@@ -517,13 +649,44 @@ function App() {
             <section>
               <article>
                 <div className="line">
-                  <h2>Compromissos de hoje</h2>
-                  <button aria-label="Adicionar" onClick={create}>
+                  <h2>Agenda de hoje</h2>
+                  <button aria-label="Novo compromisso" onClick={create}>
                     <Plus />
                   </button>
                 </div>
+                <div className="tabs">
+                  {["Todos", "Pendentes", "Concluídos"].map((label, j) => (
+                    <button
+                      key={label}
+                      aria-pressed={filter === j}
+                      onClick={() => F(j)}
+                    >
+                      {label}{" "}
+                      {[agenda.length, pending, agenda.length - pending][j]}
+                    </button>
+                  ))}
+                </div>
                 {list(today)}
+                {filter > 0 &&
+                  agenda.length > 0 &&
+                  !(filter === 1 ? pending : agenda.length - pending) && (
+                    <p>Nenhum compromisso neste filtro.</p>
+                  )}
               </article>
+              {!goals.length && (
+                <article>
+                  <h2>Seu primeiro ciclo</h2>
+                  <p>
+                    Escolha um resultado para as próximas 12 semanas. Depois,
+                    reserve tempo na semana para avançar.
+                  </p>
+                  {newGoal}
+                  <button className="link" onClick={() => go(1)}>
+                    <ListChecks />
+                    Planejar semana
+                  </button>
+                </article>
+              )}{" "}
               {waiting > 0 && (
                 <button className="notice" onClick={() => go(5)}>
                   <Bot />
@@ -549,6 +712,7 @@ function App() {
           <div className="grid">
             <section>
               {picker}
+              <Planning state={s} submit={submit} week={w} section="week" />
               {dates.map((d) => (
                 <article key={d}>
                   <div className="line">
@@ -643,6 +807,7 @@ function App() {
               </small>
               <h1>{cycle.name}</h1>
             </article>
+            <Planning state={s} submit={submit} week={w} section="cycle" />
             <article>
               <h2>Visão</h2>
               <p>{cycle.vision || "Sem visão registrada."}</p>
@@ -696,6 +861,7 @@ function App() {
         {page === 4 && (
           <section>
             {picker}
+            <Planning state={s} submit={submit} week={w} section="review" />
             <div className="grid">
               <article key={w}>
                 <h2>Reflexão semanal</h2>
@@ -725,124 +891,11 @@ function App() {
             </div>
           </section>
         )}
-        {page === 5 && (
-          <section>
-            {cloud && (
-              <p>
-                Neste piloto, os agentes usam modelos de texto locais.
-                Agendamentos e lembretes são verificados enquanto o app está
-                aberto.
-              </p>
-            )}
-            {plus("Novo agente", () => open("Novo agente"))}
-            {agents.map((a: Row) => (
-              <article key={a.id}>
-                <h2>{a.name}</h2>
-                <p>{a.instructions}</p>
-                <small>
-                  {a.provider} ·{" "}
-                  {a.day === -1
-                    ? "Manual"
-                    : ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"][a.day] +
-                      " " +
-                      a.time}
-                </small>
-                <div className="line">
-                  <button
-                    className="primary"
-                    disabled={a.paused || busy}
-                    onClick={() => submit("runAgent", { id: a.id })}
-                  >
-                    Executar
-                  </button>
-                  <button
-                    onClick={() =>
-                      submit("pauseAgent", { id: a.id, paused: !a.paused })
-                    }
-                  >
-                    {a.paused ? "Retomar" : "Pausar"}
-                  </button>
-                </div>
-              </article>
-            ))}
-            <h2>Histórico</h2>
-            {!runs.length && "Execute um agente para preparar um rascunho."}
-            {runs.map((r: Row) => (
-              <article key={r.id}>
-                <small>
-                  {agents.find((a: Row) => a.id === r.agentId)?.name} ·{" "}
-                  {
-                    (
-                      {
-                        queued: "Na fila",
-                        waiting: "Aguardando revisão",
-                        approved: "Aprovado",
-                        failed: "Falhou",
-                        rejected: "Rejeitado",
-                      } as Row
-                    )[r.status]
-                  }
-                </small>
-                <p>{r.text}</p>
-                {r.publication ? (
-                  <div>
-                    <b>
-                      {r.publication.status === "published"
-                        ? "Publicado no Instagram"
-                        : r.publication.status === "scheduled"
-                          ? "Na fila de publicação " + (r.publication.at || "")
-                          : r.publication.status === "sending"
-                            ? "Enviando ao Instagram"
-                            : "Envio incerto. Confira o Instagram antes de qualquer nova ação."}
-                    </b>
-                    <small>
-                      Conta {r.publication.account} · Instagram{" "}
-                      {r.publication.instagramId}
-                    </small>
-                    <small>{r.publication.image}</small>
-                    {r.publication.externalId && (
-                      <small>Publicação {r.publication.externalId}</small>
-                    )}
-                  </div>
-                ) : (
-                  s.publishing === true &&
-                  r.status === "approved" &&
-                  agents.some(
-                    (a: Row) => a.id === r.agentId && a.kind === "editorial",
-                  ) && (
-                    <button
-                      className="primary"
-                      onClick={() => open("Publicar no Instagram", r)}
-                    >
-                      Publicar no Instagram
-                    </button>
-                  )
-                )}
-                {r.status === "waiting" && (
-                  <div className="line">
-                    <button
-                      className="primary"
-                      onClick={() =>
-                        submit("decide", { id: r.id, decision: "approve" })
-                      }
-                    >
-                      Aprovar
-                    </button>
-                    <button
-                      onClick={() =>
-                        submit("decide", { id: r.id, decision: "reject" })
-                      }
-                    >
-                      Rejeitar
-                    </button>
-                  </div>
-                )}
-              </article>
-            ))}
-          </section>
-        )}
+        {page === 5 && <Agents s={s} submit={submit} open={open} />}
         {page === 6 && (
           <section>
+            <Access state={s} />
+            <Connections state={s} submit={submit} />
             <article>
               <h2>{user.email}</h2>
               {form(
@@ -901,15 +954,89 @@ function App() {
           </section>
         )}
       </main>
+      <footer>
+        {[0, 1, 2, 5, 7].map((i) => {
+          const Icon = icons[i] || Menu;
+          return (
+            <button
+              key={i}
+              aria-current={i === page ? "page" : undefined}
+              onClick={() => (i === 7 ? N(true) : go(i))}
+            >
+              <Icon />
+              {pages[i] || "Mais"}
+            </button>
+          );
+        })}
+      </footer>
       {modal && (
-        <div className="overlay">
-          <article role="dialog" aria-label={modal}>
+        <dialog
+          className="overlay"
+          aria-label={modal}
+          onCancel={() => open()}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) open();
+          }}
+        >
+          <article>
             <div className="line">
               <h2>{modal}</h2>
               <button aria-label="Fechar" onClick={() => open()}>
                 <X />
               </button>
             </div>
+            {modal === "Buscar" && (
+              <>
+                <input
+                  autoFocus
+                  aria-label="Buscar"
+                  placeholder="Telas, ações, objetivos e compromissos"
+                  value={query}
+                  onChange={(e) => Q(e.target.value)}
+                />
+                {[
+                  ...pages.map((label, i) => ({ label, run: () => go(i) })),
+                  { label: "Novo compromisso", run: create },
+                  { label: "Novo objetivo", run: () => open("Novo objetivo") },
+                  ...goals.map((g: Row) => ({
+                    label: g.title,
+                    run: () => open("Atualizar resultado", g),
+                  })),
+                  ...tasks.map((t: Row) => ({
+                    label: t.title + " · " + format(t.date),
+                    run: () => {
+                      go(1);
+                      W(
+                        1 +
+                          Math.floor(
+                            (+date(t.date) - +date(cycle.start)) / 604800000,
+                          ),
+                      );
+                    },
+                  })),
+                ]
+                  .filter((a) =>
+                    a.label.toLowerCase().includes(query.toLowerCase()),
+                  )
+                  .map((a, i) => (
+                    <button className="result" key={i} onClick={a.run}>
+                      {a.label}
+                      <ChevronRight />
+                    </button>
+                  ))}
+              </>
+            )}
+            {modal === "Registrar evidência" &&
+              form(
+                "complete",
+                "Concluir",
+                <label>
+                  Evidência
+                  <textarea required name="evidence" />
+                </label>,
+                "actions",
+                { id: item.id, done: true },
+              )}
             {modal.includes("compromisso") && (
               <>
                 {form(
@@ -933,6 +1060,22 @@ function App() {
                       true,
                       { min: -1 },
                     )}
+                    {field(
+                      "duration",
+                      "Duração em minutos",
+                      "number",
+                      item.duration ?? 30,
+                      true,
+                      { min: 1, max: 1440 },
+                    )}
+                    <label>
+                      <input
+                        type="checkbox"
+                        name="requireEvidence"
+                        defaultChecked={item.requireEvidence}
+                      />
+                      Exigir evidência ao concluir
+                    </label>{" "}
                     {!item.id && (
                       <label>
                         <input type="checkbox" name="repeat" /> Repetir toda
@@ -1094,65 +1237,10 @@ function App() {
               ) : (
                 <p>Sem notificações.</p>
               ))}
-            {modal === "Novo agente" &&
-              form(
-                "createAgent",
-                "Criar agente",
-                <>
-                  {field("name", "Nome")}
-                  <label>
-                    Função
-                    <select name="kind">
-                      <option value="editorial">Editorial</option>
-                      <option value="review">Revisão</option>
-                    </select>
-                  </label>
-                  {goalSelect}
-                  {area("instructions", "Instruções")}
-                  <label>
-                    Provedor
-                    <select name="provider" onChange={(e) => V(e.target.value)}>
-                      <option value="local">Local</option>
-                      {!cloud && <option value="openai">OpenAI</option>}
-                      {!cloud && <option value="anthropic">Anthropic</option>}
-                    </select>
-                  </label>
-                  {provider !== "local" && (
-                    <>
-                      <small>
-                        O provedor receberá dados do plano e poderá cobrar pelo
-                        uso.
-                      </small>
-                      {field("apiKey", "Chave de API", "password")}
-                    </>
-                  )}
-                  <div className="line">
-                    <label>
-                      Agenda
-                      <select name="day">
-                        {[
-                          "Manual",
-                          "Domingo",
-                          "Segunda",
-                          "Terça",
-                          "Quarta",
-                          "Quinta",
-                          "Sexta",
-                          "Sábado",
-                        ].map((d, i) => (
-                          <option key={d} value={i - 1}>
-                            {d}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {field("time", "Hora", "time", "08:00")}
-                  </div>
-                </>,
-              )}
+
             {warning}
           </article>
-        </div>
+        </dialog>
       )}
     </>
   );
