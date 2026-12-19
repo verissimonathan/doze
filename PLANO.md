@@ -6,6 +6,17 @@ Quem quer executar um plano de 12 semanas precisa saber o que cabe hoje, o que f
 
 O primeiro público é quem já planeja por ciclos e usa um assistente para organizar a rotina. A primeira experiência para validar é a revisão semanal. Medir quantas pessoas chegam à segunda revisão, quantos rascunhos são aprovados e quantas ações externas precisaram de correção. A hipótese comercial é oferecer hospedagem, manutenção e backups gerenciados para quem prefere evitar a instalação. Preço e demanda ainda precisam de validação.
 
+## Mapa da entrega
+
+| Frente | Implementação | Evidência |
+| --- | --- | --- |
+| Interface e acesso | Tema, busca, orientação inicial, recuperação e confirmação de e-mail | [Interface](docs/interface.md) |
+| Planejamento | Visão anual, táticas, recorrência, evidências, encontros e semana 13 | [Especificação](docs/especificacao.md) |
+| Clientes | HTTP v1, OpenAPI, MCP, OAuth, plugin e terminal | [MCP](docs/mcp.md) |
+| Agentes | Modelos, memória, limites, repasses e checkpoints | [Agentes](docs/agentes.md) |
+| Integrações | Gatilhos, SMTP, webhooks e adaptadores Composio | [Operação](docs/operacao.md) |
+| Execução isolada e comunidade | Python, Node, artefatos, testes e contribuição | [Validação](docs/validacao.md) |
+
 ## Estado da implementação
 
 O piloto local implementa a interface responsiva, API, MCP, plugin, autenticação, lembretes, exportação, importação, agentes com aprovação e adaptador de publicação. Consulte [arquitetura](docs/arquitetura.md), [especificação](docs/especificacao.md) e [instalação](README.md). As seções de visão descrevem também o que se pretende avaliar ao longo das 12 semanas. O cronograma é um roteiro de validação com pessoas.
@@ -18,7 +29,7 @@ O experimento em [três runtimes](runtime/experiments/README.md) cobre a consist
 
 - Cada pessoa define suas áreas de vida e seus objetivos. Pode focar em uma área, combinar várias ou começar pelo objetivo e organizar depois. Nenhuma área predefinida é obrigatória.
 - A interface visual e os clientes via MCP, API ou plugin são caminhos de execução. Conversas podem acontecer no assistente que a pessoa já usa. O produto mantém o plano confirmado, versões, evidências e resultados entre sessões.
-- Um produto open source com duas formas de uso, cloud gerenciada e instalação própria. O piloto usa a licença MIT. O ambiente gerenciado ainda precisa ser provisionado.
+- Um produto open source com duas formas de uso, cloud gerenciada e instalação própria. O piloto usa a licença MIT. O piloto em Vercel e Neon usa o modo local. A topologia com worker separado está no [guia de operação](docs/operacao.md).
 
 ## Distribuição e identidade
 
@@ -28,9 +39,9 @@ O experimento em [três runtimes](runtime/experiments/README.md) cobre a consist
 | Self-hosted remoto | Domínio HTTPS de quem instalou | A própria instalação controla contas, autorizações e dados |
 | Self-hosted local | Computador ou rede privada | Cliente local compatível ou conexão remota por túnel compatível |
 
-O endereço seleciona a instalação. A autorização identifica a pessoa e o que o cliente pode fazer. Propor OAuth para MCP remoto com acesso revogável por cliente. Não aceitar a identidade fornecida pelo modelo como prova de acesso. Plugins podem oferecer instruções e atalhos e devem permitir configurar a instância quando o cliente suportar.
+O endereço seleciona a instalação. A autorização identifica a pessoa e o que o cliente pode fazer. O MCP remoto usa OAuth com acesso revogável por cliente. Não aceitar a identidade fornecida pelo modelo como prova de acesso. Plugins podem oferecer instruções e atalhos e devem permitir configurar a instância quando o cliente suportar.
 
-Proposta para instalação própria com Docker Compose, web, worker e PostgreSQL. Planejamento, execução e revisão devem funcionar sem conta na cloud do projeto, chave de IA ou Composio. Conectar um modelo externo pode enviar a ele os dados consultados. Explicar esse fluxo ao autorizar. Prever exportação e importação entre instalações, sem sincronização automática no piloto.
+A instalação própria usa Docker Compose, web, worker e PostgreSQL. Planejamento, execução e revisão devem funcionar sem conta na cloud do projeto, chave de IA ou Composio. Conectar um modelo externo pode enviar a ele os dados consultados. Explicar esse fluxo ao autorizar. Prever exportação e importação entre instalações, sem sincronização automática no piloto.
 
 ## Um ciclo real
 
@@ -75,7 +86,7 @@ Um agente tem objetivo, contexto permitido, ferramentas, modelo, limite de custo
 
 O worker mantém chaves em cofre e chama modelos pelo servidor. Evitar segredos em prompts e logs. Para rodar código gerado, criar ambiente descartável com limites de memória, CPU e duração, sem rede por padrão, com entrada e saída de arquivos controladas. A sandbox devolve artefatos. A publicação continua sob controle do núcleo.
 
-## Primeiro ciclo de desenvolvimento
+## Roteiro de validação em 12 semanas
 
 | Semanas | Entrega | Como verificar |
 | --- | --- | --- |
