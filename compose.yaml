@@ -1,0 +1,68 @@
+name: doze
+x-application: &app
+  build: .
+  restart: unless-stopped
+  environment:
+    DATABASE_URL: postgres://doze:${POSTGRES_PASSWORD:?execute npm run setup}@db/doze
+    DATA_KEY: ${DATA_KEY:?execute npm run setup}
+    SECURE_COOKIES: ${SECURE_COOKIES:-false}
+    ALLOW_DEMO: ${ALLOW_DEMO:-true}
+    ALLOW_SIGNUP: ${ALLOW_SIGNUP:-true}
+    ENABLE_PUBLISHING: ${ENABLE_PUBLISHING:-false}
+  depends_on:
+    db:
+      condition: service_healthy
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: doze
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U doze"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  app:
+    <<: *app
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+  worker:
+    <<: *app
+    command: ["node","server/worker.ts"]
+    environment:
+      DATABASE_URL: postgres://doze:${POSTGRES_PASSWORD}@db/doze
+      DATA_KEY: ${DATA_KEY}
+      RUNTIME_TOKEN: ${RUNTIME_TOKEN}
+      COMPOSIO_API_KEY: ${COMPOSIO_API_KEY:-}
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      runtime:
+        condition: service_healthy
+  runtime:
+    build: runtime
+    restart: unless-stopped
+    environment:
+      RUNTIME_TOKEN: ${RUNTIME_TOKEN:?execute npm run setup}
+    volumes: [checkpoints:/data]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 4s
+      timeout: 3s
+      retries: 20
+  mcp:
+    build: integrations
+    restart: unless-stopped
+    environment:
+      DOZE_URL: http://app:3000
+      DOZE_ALLOWED_HOSTS: ${DOZE_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      DOZE_ISSUER: ${DOZE_ISSUER:-}
+      DOZE_REDIRECT_URIS: ${DOZE_REDIRECT_URIS:-}
+    ports: ["127.0.0.1:${MCP_PORT:-3100}:3100"]
+volumes:
+  pg:
+  checkpoints:

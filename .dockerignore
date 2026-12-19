@@ -1,0 +1,8 @@
+**
+!server/
+!server/*.ts
+!package*.json
+!web/
+!web/*.*
+web/node_modules
+web/dist

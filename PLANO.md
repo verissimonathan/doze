@@ -1,6 +1,16 @@
-# 2027 • Plano de produto e arquitetura
+# Doze • Plano de produto e arquitetura
 
-Proposta inicial para validar no uso pessoal durante um ciclo de 12 semanas.
+## Visão de negócio
+
+Quem quer executar um plano de 12 semanas precisa saber o que cabe hoje, o que foi cumprido e quando vale mudar a estratégia. A pessoa escolhe as áreas da vida, acompanha o efeito das táticas e delega trabalho mantendo a decisão final. O histórico permanece na instalação escolhida mesmo quando ela troca de assistente.
+
+O primeiro público é quem já planeja por ciclos e usa um assistente para organizar a rotina. A primeira experiência para validar é a revisão semanal. Medir quantas pessoas chegam à segunda revisão, quantos rascunhos são aprovados e quantas ações externas precisaram de correção. A hipótese comercial é oferecer hospedagem, manutenção e backups gerenciados para quem prefere evitar a instalação. Preço e demanda ainda precisam de validação.
+
+## Estado da implementação
+
+O piloto local implementa a interface responsiva, API, MCP, plugin, autenticação, lembretes, exportação, importação, agentes com aprovação e adaptador de publicação. Consulte [arquitetura](docs/arquitetura.md), [especificação](docs/especificacao.md) e [instalação](README.md). As seções de visão descrevem também o que se pretende avaliar ao longo das 12 semanas. O cronograma é um roteiro de validação com pessoas.
+
+O experimento em [três runtimes](runtime/experiments/README.md) cobre a consistência do resumo semanal. A escolha inicial é LangGraph Python com validação por Pydantic. Conferir persistência e falhas nas alternativas, latência e custo com modelos reais antes de qualquer decisão de longo prazo.
 
 **Pergunta do produto** — Quando abro o app, consigo decidir em poucos segundos o que fazer, o que delegar e o que precisa da minha aprovação?
 
@@ -8,7 +18,7 @@ Proposta inicial para validar no uso pessoal durante um ciclo de 12 semanas.
 
 - Cada pessoa define suas áreas de vida e seus objetivos. Pode focar em uma área, combinar várias ou começar pelo objetivo e organizar depois. Nenhuma área predefinida é obrigatória.
 - A interface visual e os clientes via MCP, API ou plugin são caminhos de execução. Conversas podem acontecer no assistente que a pessoa já usa. O produto mantém o plano confirmado, versões, evidências e resultados entre sessões.
-- Um produto open source com duas formas de uso, cloud gerenciada e instalação própria. A licença ainda será escolhida. As escolhas de tecnologia abaixo são propostas.
+- Um produto open source com duas formas de uso, cloud gerenciada e instalação própria. O piloto usa a licença MIT. O ambiente gerenciado ainda precisa ser provisionado.
 
 ## Distribuição e identidade
 
@@ -33,28 +43,9 @@ Exemplo hipotético. Quero gerar 12 conversas qualificadas sobre consultoria em 
 - **Ciclo** mostra a trajetória do indicador, as 12 semanas e as decisões tomadas nas revisões. A visão anual agrupa ciclos e deixa intervalos livres.
 - **Agentes** reúne configurações, conexões, histórico, custo e botão de pausa. A delegação também pode começar dentro da tarefa.
 
-## Arquitetura inicial
+## Arquitetura implementada
 
-Um repositório TypeScript, um núcleo de aplicação compartilhado, dois processos de execução. O servidor web atende interfaces e o worker processa trabalho durável.
-
-```mermaid
-flowchart TD
-  Web[Web responsiva] --> API[API HTTP]
-  Apps[Apps e scripts] --> API
-  Chat[Clientes de IA] --> MCP[MCP remoto]
-  MCP --> Core[Casos de uso e permissões]
-  API --> Core
-  Core --> DB[(Postgres e fila de trabalhos)]
-  DB --> Worker[Worker e agendador]
-  Worker --> Core
-  Worker --> Model[Adaptadores de modelos]
-  Worker --> Box[Sandbox temporária sob demanda]
-  Core --> Tools[Validação de ações externas]
-  Tools --> Composio --> IG[Instagram]
-  Tools --> Mail[E-mail]
-```
-
-O MCP recebe pedidos de agentes externos. O Composio conecta as contas que os agentes internos podem usar. O núcleo decide se cada ação é permitida. Um plugin específico pode acrescentar interface, instruções e exemplos ao MCP.
+O núcleo TypeScript é consumido pela interface React, pela API HTTP e pelo servidor MCP. O worker usa o runtime Python privado. O diagrama de implantação e o fluxo de retomada estão no [desenho de arquitetura](docs/arquitetura.md).
 
 ### Contrato mínimo
 

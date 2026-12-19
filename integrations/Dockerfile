@@ -1,0 +1,9 @@
+FROM node:24-alpine
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --omit=dev
+COPY main.ts tools.ts oauth.ts ./
+ENV HOST=0.0.0.0 PORT=3100
+USER node
+EXPOSE 3100
+CMD ["node","main.ts","http"]
