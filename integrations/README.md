@@ -18,11 +18,7 @@ Clientes stdio podem iniciar `node /caminho/absoluto/integrations/main.ts stdio`
 
 ## Servidor compartilhado ou privado
 
-Execute `npm start` com DOZE_URL apontando para a API da instalação. Padrão em 127.0.0.1, PORT 3100. Em contêiner use HOST=0.0.0.0 e rede privada. Configure DOZE_ALLOWED_HOSTS com os domínios aceitos separados por vírgula, sem portas. Encaminhe o domínio inteiro por proxy HTTPS preservando Host e Authorization. Desative logs de corpos, credenciais e parâmetros OAuth. Clientes HTTP Streamable usam /mcp com Authorization Bearer individual. Nunca configure token compartilhado no servidor.
-
-Para OAuth, defina DOZE_ISSUER como origem HTTPS sem barra final e DOZE_REDIRECT_URIS com a lista exata de callbacks HTTPS dos clientes confiáveis separados por vírgulas. Configure no cliente a URL https://seu-dominio/mcp. Confira o destino no consentimento e insira o token exclusivo. Escopo padrão read. Para alterações solicite write e use token de escrita. A API aplica as permissões finais.
-
-O piloto mantém cadastros e credenciais em memória em uma réplica. Reiniciar exige reconexão e novo registro do cliente. Códigos duram 60 segundos, acessos uma hora, renovação rotativa sete dias e registro 30 dias. Testes usam API simulada e cliente HTTP local. Valide cada cliente externo antes de disponibilizar.
+Veja o [guia MCP](../docs/mcp.md) para configurar OAuth persistente, permissões por cliente, ChatGPT, Claude e Vercel.
 
 ## Instagram pelo servidor da aplicação
 
