@@ -4,7 +4,8 @@ import { z } from "zod";
 import { pool, init, edit, open } from "./db.ts";
 import { publish } from "./composio.ts";
 import { find, clock } from "./domain.ts";
-import { context, schedule, notify } from "./scheduler.ts";
+import { permitted } from "./agentContext.ts";
+import { schedule, notify } from "./scheduler.ts";
 const mail = process.env.SMTP_URL
   ? nodemailer.createTransport(process.env.SMTP_URL)
   : null;
@@ -70,12 +71,24 @@ async function processAccount(owner: string, email: string) {
       );
       if (!r) continue;
       const a = find(p.agents, r.agentId);
+      let data;
+      try {
+        if (!r.decision) data = permitted(p, a, r, s.timezone);
+      } catch {
+        r.status = "failed";
+        r.text = "Repasse revogado";
+        continue;
+      }
       const draft = {
         id: r.id,
         kind: a.kind,
         provider: a.provider,
         instructions: a.instructions,
-        context: context(p, a, s.timezone),
+        context: data,
+        model: a.model,
+        maxTokens: a.maxTokens,
+        budget: a.budget,
+        rate: a.rate,
       };
       const body = r.decision
         ? { decision: r.decision }
@@ -125,19 +138,28 @@ async function processAccount(owner: string, email: string) {
       }),
       signal: AbortSignal.timeout(60000),
     });
-    if (!response.ok) throw Error("runtime");
+    if (!response.ok)
+      throw Error(response.status === 402 ? "budget" : "runtime");
     result = output.parse(await response.json());
-  } catch {
+  } catch (err) {
     result = {
       status: "failed",
-      text: "Falha na execução. Confira o provedor e a conexão com o runtime.",
+      text:
+        err instanceof Error && err.message === "budget"
+          ? "Limite estimado de custo excedido."
+          : "Falha na execução. Confira o provedor e a conexão com o runtime.",
     };
   }
   await edit(owner, async (s, c) => {
     const p = find(s.plans, work.plan),
       r = find(p.runs, work.id);
-    Object.assign(r, result);
-    delete r.decision;
+    await c.query("DELETE FROM requests WHERE id=$1", [r.id]);
+    if (r.status !== "queued") return;
+    if (result.status === "failed" && r.decision) r.status = "failed";
+    else {
+      Object.assign(r, result);
+      delete r.decision;
+    }
     notify(
       s,
       find(p.agents, r.agentId).name +
@@ -150,33 +172,45 @@ async function processAccount(owner: string, email: string) {
           rejected: "Rejeitado",
         }[r.status] ?? "Atualizado"),
     );
-    await c.query("DELETE FROM requests WHERE id=$1", [r.id]);
   });
 }
-await init();
-await pool.query(
-  "CREATE TABLE IF NOT EXISTS requests(id uuid PRIMARY KEY,owner uuid REFERENCES accounts ON DELETE CASCADE,body jsonb NOT NULL)",
-);
+let initialized = false;
 while (true) {
-  const lock = await pool.connect();
   try {
-    if (
-      (await lock.query("SELECT pg_try_advisory_lock(27122) AS ok")).rows[0].ok
-    ) {
+    if (!initialized) {
+      await init();
       await pool.query(
-        "DELETE FROM accounts WHERE expires<now(); DELETE FROM credentials WHERE expires<now()",
+        "CREATE TABLE IF NOT EXISTS requests(id uuid PRIMARY KEY,owner uuid REFERENCES accounts ON DELETE CASCADE,body jsonb NOT NULL)",
       );
-      const { rows } = await pool.query("SELECT id,email FROM accounts");
-      for (const row of rows)
-        try {
-          await processAccount(row.id, row.email);
-        } catch {
-          console.error("Erro de processamento de conta");
-        }
+      initialized = true;
     }
-  } finally {
-    await lock.query("SELECT pg_advisory_unlock_all()");
-    lock.release();
+    const lock = await pool.connect();
+    try {
+      if (
+        (await lock.query("SELECT pg_try_advisory_lock(27122) AS ok")).rows[0]
+          .ok
+      ) {
+        await pool.query(
+          "DELETE FROM accounts WHERE expires<now(); DELETE FROM credentials WHERE expires<now()",
+        );
+        const { rows } = await pool.query("SELECT id,email FROM accounts");
+        for (const row of rows)
+          try {
+            await processAccount(row.id, row.email);
+          } catch {
+            console.error("Erro de processamento de conta");
+          }
+      }
+    } finally {
+      try {
+        await lock.query("SELECT pg_advisory_unlock_all()");
+        lock.release();
+      } catch {
+        lock.release(true);
+      }
+    }
+  } catch {
+    console.error("Conexão do worker indisponível");
   }
-  await sleep(3000);
+  await sleep(Math.max(500, Number(process.env.WORKER_INTERVAL_MS) || 3000));
 }

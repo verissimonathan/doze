@@ -45,3 +45,14 @@ class TestRuntime(unittest.TestCase):
             self.assertNotIn(b"secret-example", self.db.read_bytes())
             result = self.client.post(f"/runs/{provider}/decision", json={"decision": "reject"})
             self.assertEqual(result.json()["status"], "rejected")
+
+    def test_budget(self):
+        with patch("main.httpx.post") as mock:
+            data = dict(self.run_data, provider="openai",apiKey="secret-example",budget=0.00001)
+            self.assertEqual(self.client.post("/runs",json=data).status_code,402)
+            mock.assert_not_called()
+
+    def test_roles(self):
+        for kind in ["architect","planner","coach","research"]:
+            data=dict(self.run_data,id=kind,kind=kind)
+            self.assertEqual(self.client.post("/runs",json=data).json()["status"],"waiting")

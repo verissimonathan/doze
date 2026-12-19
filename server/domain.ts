@@ -46,7 +46,27 @@ const task = z.object({
 });
 const agent = z.object({
   name,
-  kind: z.enum(["review", "editorial"]),
+  kind: z.enum([
+    "review",
+    "editorial",
+    "architect",
+    "planner",
+    "coach",
+    "research",
+  ]),
+  memory: text.optional(),
+  criterion: text.optional(),
+  tools: z
+    .array(z.enum(["goals", "tasks", "cycle", "memory", "handoff"]))
+    .max(5)
+    .optional(),
+  model: z
+    .string()
+    .regex(/^[a-zA-Z0-9._:-]{0,100}$/)
+    .optional(),
+  maxTokens: z.number().int().min(64).max(4096).optional(),
+  budget: z.number().positive().max(100).optional(),
+  rate: z.number().positive().max(10000).optional(),
   instructions: text,
   goalId: gid,
   provider: z.enum(["local", "openai", "anthropic"]),
@@ -74,7 +94,14 @@ export type Run = {
   id: string;
   agentId: string;
   text: string;
-  status: "queued" | "waiting" | "approved" | "rejected" | "failed";
+  status:
+    "queued" | "waiting" | "approved" | "rejected" | "failed" | "cancelled";
+  sourceId?: string;
+  sourceRevision?: number;
+  revision?: number;
+  versions?: { text: string; status: string; at: string }[];
+  rating?: number;
+  attempts?: number;
   createdAt: string;
   decision?: "approve" | "reject";
   usage?: unknown;
@@ -399,14 +426,112 @@ export function action(
       else p.reviews.push({ week: w, text: note, score: score(p, w) });
       break;
     }
+    case "updateAgent":
     case "createAgent": {
+      const prev =
+        b.action === "updateAgent" ? find(p.agents, b.id) : undefined;
+      if (
+        prev &&
+        (prev.kind !== b.kind ||
+          p.runs.some((r) => r.agentId === prev.id && r.status === "queued"))
+      )
+        throw new Problem("Mantenha a função e aguarde a fila");
       const a = agent.parse(b);
       checkGoal(a.goalId);
       const key =
         a.provider === "local"
           ? undefined
-          : seal(z.string().trim().min(8).max(1024).parse(b.apiKey));
-      p.agents.push({ ...a, id: id(), paused: false, key });
+          : prev && prev.provider === a.provider && !b.apiKey
+            ? prev.key
+            : seal(z.string().trim().min(8).max(1024).parse(b.apiKey));
+      if (prev)
+        Object.assign(prev, {
+          memory: "",
+          tools: undefined,
+          model: "",
+          rate: undefined,
+          budget: undefined,
+          maxTokens: undefined,
+          criterion: "",
+          ...a,
+          key,
+        });
+      else p.agents.push({ ...a, id: id(), paused: false, key });
+      break;
+    }
+    case "handoff": {
+      const r = find(p.runs, b.id),
+        a = find(p.agents, b.agentId);
+      if (
+        r.status !== "approved" ||
+        r.agentId === a.id ||
+        !a.tools?.includes("handoff") ||
+        p.runs.some((x) => x.agentId === a.id && x.status === "queued")
+      )
+        throw new Problem("Repasse indisponível");
+      enqueue(p, a);
+      p.runs[0].sourceId = r.id;
+      p.runs[0].sourceRevision = r.revision ?? 0;
+      break;
+    }
+    case "editRun": {
+      const r = find(p.runs, b.id);
+      if ((r.revision ?? 0) !== (b.revision ?? 0))
+        throw new Problem("Versão desatualizada", 409);
+      if ((r.revision ?? 0) !== (b.revision ?? 0))
+        throw new Problem("Versão desatualizada", 409);
+      if (
+        !["approved", "waiting", "rejected"].includes(r.status) ||
+        r.publication
+      )
+        throw new Problem("Edição indisponível");
+      const next = z.string().trim().min(1).max(32000).parse(b.text);
+      (r.versions ??= []).push({
+        text: r.text,
+        status: r.status,
+        at: new Date().toISOString(),
+      });
+      r.text = next;
+      r.external = true;
+      r.status = "waiting";
+      r.revision = (r.revision ?? 0) + 1;
+      delete r.rating;
+      delete r.decision;
+      break;
+    }
+    case "rateRun": {
+      const r = find(p.runs, b.id);
+      if ((r.revision ?? 0) !== (b.revision ?? 0))
+        throw new Problem("Versão desatualizada", 409);
+      if (!["approved", "rejected"].includes(r.status))
+        throw new Problem("Revise antes de avaliar");
+      r.rating = z.number().int().min(1).max(5).parse(b.rating);
+      break;
+    }
+    case "cancelRun": {
+      const r = find(p.runs, b.id);
+      if (!["queued", "waiting"].includes(r.status) || r.decision)
+        throw new Problem("Cancelamento indisponível");
+      r.status = "cancelled";
+      break;
+    }
+    case "retryRun": {
+      const r = find(p.runs, b.id);
+      if (
+        !["failed", "cancelled"].includes(r.status) ||
+        find(p.agents, r.agentId).paused
+      )
+        throw new Problem("Retomada indisponível");
+      if (r.decision) r.status = "queued";
+      else {
+        const a = find(p.agents, r.agentId);
+        if (p.runs.some((x) => x.agentId === a.id && x.status === "queued"))
+          throw new Problem("Já há uma execução na fila");
+        enqueue(p, a);
+        p.runs[0].sourceId = r.sourceId;
+        p.runs[0].sourceRevision = r.sourceRevision;
+        p.runs[0].attempts = (r.attempts ?? 1) + 1;
+      }
       break;
     }
     case "pauseAgent":
@@ -444,7 +569,7 @@ export function action(
     }
     case "decide": {
       const r = find(p.runs, b.id);
-      if (r.status !== "waiting")
+      if (r.status !== "waiting" || (r.revision ?? 0) !== (b.revision ?? 0))
         throw new Problem("Execução não aguarda decisão", 409);
       r.decision = z.enum(["approve", "reject"]).parse(b.decision);
       r.status = r.external

@@ -1,5 +1,6 @@
 import { find, type Space } from "./domain.ts";
-import { context, schedule, notify } from "./scheduler.ts";
+import { permitted } from "./agentContext.ts";
+import { schedule, notify } from "./scheduler.ts";
 
 // The Vercel pilot has no resident worker. Only touch the current account.
 export function refresh(s: Space) {
@@ -14,7 +15,15 @@ export function refresh(s: Space) {
         delete r.decision;
         continue;
       }
-      const { score, week, tasks, goals } = context(p, a, s.timezone);
+      let c;
+      try {
+        c = permitted(p, a, r, s.timezone);
+      } catch {
+        r.status = "failed";
+        r.text = "Repasse revogado";
+        continue;
+      }
+      const { score, week, tasks, goals } = c;
       const next = tasks.find((t) => !t.done);
       const step = next
         ? "Próximo passo — " + next.title + "."
@@ -30,9 +39,20 @@ export function refresh(s: Space) {
           : "Na semana " +
             week +
             ", meu foco é " +
-            (goals[0]?.title || p.name) +
+            (goals[0]?.title || c.cycle?.name || "meu plano") +
             ". " +
             step;
+      const purpose = {
+        architect: "Defina uma meta com indicador e prazo.",
+        planner: "Reserve tempo na agenda para esta ação.",
+        coach: "Que obstáculo você pode remover hoje?",
+        research: "Que evidência validaria esta hipótese?",
+        editorial: "",
+        review: "",
+      };
+      r.text = [purpose[a.kind], r.text, a.instructions, c.handoff, c.criterion]
+        .filter(Boolean)
+        .join("\n");
       r.status = "waiting";
       r.usage = { provider: "local", tokens: 0 };
       notify(s, a.name + " · Aguardando revisão");
