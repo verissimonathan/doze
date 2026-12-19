@@ -7,6 +7,7 @@ A suíte foi executada em um checkout limpo com Node 24, Docker Compose, Postgre
 | npm run check, build Vite e verificação do MCP | Tipos e compilação passaram |
 | tests/*.test.ts | 11 testes de domínio, planejamento, escopos de contexto, automação e agentes passaram |
 | integrations/test.ts e composio.test.ts | 2 testes passaram. SDK MCP, OAuth com PKCE e armazenamento compartilhado, revogação e titularidade do Instagram |
+| integrations/acceptance.mjs | O SDK leu a semana via stdio. Com a API e o PostgreSQL reais, uma segunda instância MCP trocou o código OAuth, concluiu um compromisso e recebeu 401 após revogação |
 | runtime/test_main.py | 4 testes passaram com SQLite. Aprovação, orçamento, funções, OpenAI e Anthropic simulados |
 | tests/account.mjs | Cadastro, objetivo, proposta, aceite, novo login e rejeição de rascunho |
 | tests/smoke.mjs com TEST_RESTART=1 | Autorização, escopos, revogação, exportação e importação. Worker e LangGraph reiniciaram durante a revisão e retomaram a mesma execução no PostgreSQL |

@@ -16,4 +16,4 @@ node tests/account.mjs
 TEST_RESTART=1 node tests/smoke.mjs
 node tests/browser.mjs
 node tests/studio.mjs
-node --env-file=.env --input-type=module -e 'process.env.DATABASE_URL="postgres://doze:"+process.env.POSTGRES_PASSWORD+"@127.0.0.1:5717/doze";await import("./tests/release.mjs")'
+node --env-file=.env --input-type=module -e 'process.env.DATABASE_URL="postgres://doze:"+process.env.POSTGRES_PASSWORD+"@127.0.0.1:5717/doze";await import("./integrations/acceptance.mjs");await import("./tests/release.mjs")'
