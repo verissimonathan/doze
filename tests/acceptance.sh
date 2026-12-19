@@ -10,6 +10,7 @@ export PYTHON_IMAGE="$COMPOSE_PROJECT_NAME-runtime"
 if test -e .env; then echo "Use um checkout descartável sem .env"; exit 1; fi
 sh setup.sh
 trap 'docker compose down -v; rm -f .env' EXIT
+docker image inspect node:24-alpine >/dev/null 2>&1 || docker pull node:24-alpine
 docker compose up -d --build --wait
 docker run --rm --network none -v "$PWD/runtime:/app:ro" "$PYTHON_IMAGE" python -m unittest -v
 node tests/account.mjs
