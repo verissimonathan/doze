@@ -1,0 +1,4 @@
+services:
+  mail:
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:${MAIL_PORT:-8617}:8025"]

@@ -137,7 +137,7 @@ export const tools = new Map<string, Tool>(
     run_agent: {
       description: "Executar agente configurado, com possível custo externo.",
       action: "runAgent",
-      input: { id },
+      input: { id, taskId: z.uuid().optional() },
     },
     get_run: {
       description: "Consultar estado e conteúdo de uma execução.",

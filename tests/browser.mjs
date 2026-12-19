@@ -17,6 +17,7 @@ try {
     await page.getByText("Explorar demonstração").click();
     await page.getByText("Corrida leve no parque").first().waitFor();
     await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(450);
     await page.screenshot({
       path: "/tmp/doze-" + width + ".png",
       fullPage: true,

@@ -26,7 +26,10 @@ const gid = z.string().max(50).default("");
 const amount = z.number().min(0).max(1e12);
 const goal = z.object({
   strategy: text.optional(),
-  history: z.array(z.object({date, current:amount})).max(500).optional(),
+  history: z
+    .array(z.object({ date, current: amount }))
+    .max(500)
+    .optional(),
   title: name,
   area: z.string().trim().max(100).default(""),
   unit: z.string().trim().max(50).default(""),
@@ -96,6 +99,7 @@ export type Run = {
   text: string;
   status:
     "queued" | "waiting" | "approved" | "rejected" | "failed" | "cancelled";
+  taskId?: string;
   sourceId?: string;
   sourceRevision?: number;
   revision?: number;
@@ -106,9 +110,14 @@ export type Run = {
   decision?: "approve" | "reject";
   usage?: unknown;
 };
-const retrospective = z.object({wins:text, lessons:text, changes:text});
-const annual = z.record(z.string().regex(/^\d{4}$/),text);
-const reflection = z.object({week:z.number().int().min(1).max(12), partner:name, next:text, obstacle:text});
+const retrospective = z.object({ wins: text, lessons: text, changes: text });
+const annual = z.record(z.string().regex(/^\d{4}$/), text);
+const reflection = z.object({
+  week: z.number().int().min(1).max(12),
+  partner: name,
+  next: text,
+  obstacle: text,
+});
 export type Plan = {
   retro?: z.infer<typeof retrospective>;
   meetings?: z.infer<typeof reflection>[];
@@ -131,8 +140,8 @@ export type Plan = {
   reviews: { week: number; text: string; score: number | null }[];
 };
 export type Space = {
-  rules?:import("./automation.ts").Rule[];
-  window?:{start:string;end:string;email:boolean};
+  rules?: import("./automation.ts").Rule[];
+  window?: { start: string; end: string; email: boolean };
   annual?: z.infer<typeof annual>;
   name: string;
   timezone: string;
@@ -259,12 +268,21 @@ export function find<T extends { id: string }>(items: T[], key: unknown) {
   if (!v) throw new Problem("Item não encontrado", 404);
   return v;
 }
-export function enqueue(p: Plan, a: Agent) {
+export function canDelegate(a: Agent, t: Plan["tasks"][number]) {
+  return (
+    (!a.goalId || a.goalId === t.goalId) &&
+    (!a.tools || a.tools.includes("tasks"))
+  );
+}
+export function enqueue(p: Plan, a: Agent, taskId?: string) {
+  if (taskId && !canDelegate(a, find(p.tasks, taskId)))
+    throw new Problem("Agente sem acesso ao compromisso.", 403);
   if (a.paused) throw new Problem("Agente pausado");
   if (p.runs.some((r) => r.agentId === a.id && r.status === "queued")) return;
   p.runs.unshift({
     id: id(),
     agentId: a.id,
+    taskId,
     text: "",
     createdAt: new Date().toISOString(),
     status: "queued",
@@ -332,32 +350,43 @@ export function action(
       s.selected = find(s.plans, b.id).id;
       break;
     case "annual":
-      (s.annual??={})[z.string().regex(/^\d{4}$/).parse(b.year)] = text.parse(b.vision);
+      (s.annual ??= {})[
+        z
+          .string()
+          .regex(/^\d{4}$/)
+          .parse(b.year)
+      ] = text.parse(b.vision);
       break;
     case "strategy":
-      find(p.goals,b.id).strategy=text.parse(b.strategy);
+      find(p.goals, b.id).strategy = text.parse(b.strategy);
       break;
     case "cycleSettings":
-      p.vision=text.parse(b.vision);
-      p.capacity=z.number().int().min(1).max(10080).parse(b.capacity);
+      p.vision = text.parse(b.vision);
+      p.capacity = z.number().int().min(1).max(10080).parse(b.capacity);
       break;
     case "meeting": {
-      const entry=reflection.parse(b);
-      p.meetings=[...(p.meetings??[]).filter(m=>m.week!==entry.week),entry];
+      const entry = reflection.parse(b);
+      p.meetings = [
+        ...(p.meetings ?? []).filter((m) => m.week !== entry.week),
+        entry,
+      ];
       break;
     }
     case "retrospective":
-      p.retro=retrospective.parse(b);
+      p.retro = retrospective.parse(b);
       break;
     case "createGoal":
-      p.goals.push({ ...goal.parse(b), history:[], id: id() });
+      p.goals.push({ ...goal.parse(b), history: [], id: id() });
       break;
     case "progress":
       {
-        const g=find(p.goals,b.id);
-        g.current=amount.parse(b.current);
-        const today=clock(s.timezone).date;
-        g.history=[...(g.history??[]).filter(v=>v.date!==today),{date:today,current:g.current}].slice(-500);
+        const g = find(p.goals, b.id);
+        g.current = amount.parse(b.current);
+        const today = clock(s.timezone).date;
+        g.history = [
+          ...(g.history ?? []).filter((v) => v.date !== today),
+          { date: today, current: g.current },
+        ].slice(-500);
       }
       break;
     case "updateTask":
@@ -372,19 +401,38 @@ export function action(
         const old = find(p.tasks, b.id);
         if (!old.extra && frozen(old.date))
           throw new Problem("Semana encerrada");
-        if (old.done && t.requireEvidence && !old.evidence) throw new Problem("Registre a evidência antes de exigir comprovação.");
+        if (old.done && t.requireEvidence && !old.evidence)
+          throw new Problem(
+            "Registre a evidência antes de exigir comprovação.",
+          );
         Object.assign(old, t, { sent: false, extra: frozen(t.date) });
       } else {
-        const days = z.array(z.number().int().min(0).max(6)).min(1).max(7).optional().parse(b.days);
-        const interval = z.number().int().min(1).max(12).default(1).parse(b.interval);
+        const days = z
+          .array(z.number().int().min(0).max(6))
+          .min(1)
+          .max(7)
+          .optional()
+          .parse(b.days);
+        const interval = z
+          .number()
+          .int()
+          .min(1)
+          .max(12)
+          .default(1)
+          .parse(b.interval);
         const series = days || b.repeat === true ? id() : undefined;
-        const until = b.until ? date.parse(b.until) : add(p.start,83);
-        const before=p.tasks.length;
-        for (let d = t.date; week(p, d) <= 12 && d<=until; d = add(d, days?1:7)) {
-          if(days && !days.includes(new Date(d).getUTCDay())) continue;
-          if((week(p,d)-week(p,t.date))%interval) continue;
+        const until = b.until ? date.parse(b.until) : add(p.start, 83);
+        const before = p.tasks.length;
+        for (
+          let d = t.date;
+          week(p, d) <= 12 && d <= until;
+          d = add(d, days ? 1 : 7)
+        ) {
+          if (days && !days.includes(new Date(d).getUTCDay())) continue;
+          if ((week(p, d) - week(p, t.date)) % interval) continue;
           p.tasks.push({
-            ...t, series,
+            ...t,
+            series,
             date: d,
             id: id(),
             done: false,
@@ -392,24 +440,32 @@ export function action(
           });
           if (!series) break;
         }
-        if(p.tasks.length===before)throw new Problem("Nenhum dia selecionado nesse intervalo.");
+        if (p.tasks.length === before)
+          throw new Problem("Nenhum dia selecionado nesse intervalo.");
       }
       break;
     }
     case "complete": {
-      const t=find(p.tasks,b.id);
-      const done=z.boolean().parse(b.done);
-      if(t.done===done) break;
-      const evidence=text.parse(b.evidence);
-      if(done && t.requireEvidence && !evidence)throw new Problem("Registre a evidência da execução.");
-      t.done=done;
-      t.evidence=done?evidence:"";
+      const t = find(p.tasks, b.id);
+      const done = z.boolean().parse(b.done);
+      if (t.done === done) break;
+      const evidence = text.parse(b.evidence);
+      if (done && t.requireEvidence && !evidence)
+        throw new Problem("Registre a evidência da execução.");
+      t.done = done;
+      t.evidence = done ? evidence : "";
       break;
     }
     case "stopSeries": {
-      const t=find(p.tasks,b.id);
-      if(!t.series) throw new Problem("Sem recorrência");
-      p.tasks=p.tasks.filter(x=>x.series!==t.series||x.date<t.date||x.done||(!x.extra&&frozen(x.date)));
+      const t = find(p.tasks, b.id);
+      if (!t.series) throw new Problem("Sem recorrência");
+      p.tasks = p.tasks.filter(
+        (x) =>
+          x.series !== t.series ||
+          x.date < t.date ||
+          x.done ||
+          (!x.extra && frozen(x.date)),
+      );
       break;
     }
     case "deleteTask": {
@@ -464,6 +520,7 @@ export function action(
         a = find(p.agents, b.agentId);
       if (
         r.status !== "approved" ||
+        (r.revision ?? 0) !== (b.revision ?? 0) ||
         r.agentId === a.id ||
         !a.tools?.includes("handoff") ||
         p.runs.some((x) => x.agentId === a.id && x.status === "queued")
@@ -476,8 +533,6 @@ export function action(
     }
     case "editRun": {
       const r = find(p.runs, b.id);
-      if ((r.revision ?? 0) !== (b.revision ?? 0))
-        throw new Problem("Versão desatualizada", 409);
       if ((r.revision ?? 0) !== (b.revision ?? 0))
         throw new Problem("Versão desatualizada", 409);
       if (
@@ -527,7 +582,7 @@ export function action(
         const a = find(p.agents, r.agentId);
         if (p.runs.some((x) => x.agentId === a.id && x.status === "queued"))
           throw new Problem("Já há uma execução na fila");
-        enqueue(p, a);
+        enqueue(p, a, r.taskId);
         p.runs[0].sourceId = r.sourceId;
         p.runs[0].sourceRevision = r.sourceRevision;
         p.runs[0].attempts = (r.attempts ?? 1) + 1;
@@ -538,7 +593,7 @@ export function action(
       find(p.agents, b.id).paused = z.boolean().parse(b.paused);
       break;
     case "runAgent":
-      enqueue(p, find(p.agents, b.id));
+      enqueue(p, find(p.agents, b.id), z.uuid().optional().parse(b.taskId));
       break;
     case "publish": {
       if (process.env.ENABLE_PUBLISHING !== "true")
@@ -549,6 +604,7 @@ export function action(
         a.kind !== "editorial" ||
         a.paused ||
         r.status !== "approved" ||
+        (r.revision ?? 0) !== (b.revision ?? 0) ||
         r.publication
       )
         throw new Problem("Envio indisponível ou já registrado", 409);
@@ -604,10 +660,10 @@ export function view(s: Space, email: string) {
     cycle: find(cycles, p.id),
     cycles,
     week: Math.min(12, Math.max(1, week(p, clock(s.timezone).date))),
-    annual: s.annual??{},
-    capacity: p.capacity??600,
-    retro:p.retro,
-    meetings:p.meetings??[],
+    annual: s.annual ?? {},
+    capacity: p.capacity ?? 600,
+    retro: p.retro,
+    meetings: p.meetings ?? [],
     goals: p.goals,
     tasks: p.tasks,
     confirmed: p.confirmed ?? [],
@@ -623,31 +679,47 @@ export function view(s: Space, email: string) {
 export function portable(s: Space) {
   return {
     version: 1,
-    annual:s.annual,
-    plans: s.plans.map(({ name, start, vision, goals, tasks, reviews, retro, meetings, capacity,confirmed }) => ({
-      retro,meetings,capacity,confirmed,
-      name,
-      start,
-      vision,
-      goals,
-      tasks,
-      reviews,
-    })),
+    annual: s.annual,
+    plans: s.plans.map(
+      ({
+        name,
+        start,
+        vision,
+        goals,
+        tasks,
+        reviews,
+        retro,
+        meetings,
+        capacity,
+        confirmed,
+      }) => ({
+        retro,
+        meetings,
+        capacity,
+        confirmed,
+        name,
+        start,
+        vision,
+        goals,
+        tasks,
+        reviews,
+      }),
+    ),
   };
 }
 export function importPlans(s: Space, data: unknown) {
   const plans = z
     .object({
       version: z.literal(1),
-      annual:annual.optional(),
+      annual: annual.optional(),
       plans: z
         .array(
           z.object({
             name,
-            retro:retrospective.optional(),
-            meetings:z.array(reflection).optional(),
-            confirmed:z.array(z.number().int().min(1).max(12)).optional(),
-            capacity:z.number().int().min(1).max(10080).optional(),
+            retro: retrospective.optional(),
+            meetings: z.array(reflection).optional(),
+            confirmed: z.array(z.number().int().min(1).max(12)).optional(),
+            capacity: z.number().int().min(1).max(10080).optional(),
             start: date,
             vision: text,
             goals: z.array(goal.extend({ id: z.uuid() })),
@@ -667,7 +739,7 @@ export function importPlans(s: Space, data: unknown) {
         .max(100),
     })
     .parse(data);
-  s.annual={...plans.annual,...s.annual};
+  s.annual = { ...plans.annual, ...s.annual };
   for (const record of plans.plans) {
     const p = newPlan(record.name, record.start, record.vision);
     const ids = new Map(record.goals.map((g) => [g.id, id()]));
@@ -681,10 +753,10 @@ export function importPlans(s: Space, data: unknown) {
         throw new Problem("Compromisso inválido no arquivo");
       return { ...t, id: id(), goalId: ids.get(t.goalId) ?? "", reminder: -1 };
     });
-    p.retro=record.retro;
-    p.meetings=record.meetings;
-    p.confirmed=record.confirmed;
-    p.capacity=record.capacity;
+    p.retro = record.retro;
+    p.meetings = record.meetings;
+    p.confirmed = record.confirmed;
+    p.capacity = record.capacity;
     p.reviews = record.reviews;
     s.plans.push(p);
   }

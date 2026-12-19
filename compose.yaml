@@ -8,6 +8,16 @@ x-application: &app
     SECURE_COOKIES: ${SECURE_COOKIES:-false}
     ALLOW_DEMO: ${ALLOW_DEMO:-true}
     ALLOW_SIGNUP: ${ALLOW_SIGNUP:-true}
+    ENABLE_SANDBOX: ${ENABLE_SANDBOX:-false}
+    SMTP_URL: ${SMTP_URL:-}
+    SMTP_FROM: ${SMTP_FROM:-}
+    PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+    WEBHOOK_URL: ${WEBHOOK_URL:-}
+    WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+    COMPOSIO_API_KEY: ${COMPOSIO_API_KEY:-}
+    COMPOSIO_GMAIL_CONFIG: ${COMPOSIO_GMAIL_CONFIG:-}
+    COMPOSIO_GOOGLECALENDAR_CONFIG: ${COMPOSIO_GOOGLECALENDAR_CONFIG:-}
+    COMPOSIO_INSTAGRAM_CONFIG: ${COMPOSIO_INSTAGRAM_CONFIG:-}
     ENABLE_PUBLISHING: ${ENABLE_PUBLISHING:-false}
   depends_on:
     db:
@@ -35,6 +45,11 @@ services:
       DATABASE_URL: postgres://doze:${POSTGRES_PASSWORD}@db/doze
       DATA_KEY: ${DATA_KEY}
       RUNTIME_TOKEN: ${RUNTIME_TOKEN}
+      WORKER_INTERVAL_MS: ${WORKER_INTERVAL_MS:-3000}
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+      COMPOSIO_GMAIL_VERSION: ${COMPOSIO_GMAIL_VERSION:-}
+      COMPOSIO_GOOGLECALENDAR_VERSION: ${COMPOSIO_GOOGLECALENDAR_VERSION:-}
       COMPOSIO_API_KEY: ${COMPOSIO_API_KEY:-}
       SMTP_URL: ${SMTP_URL:-}
       SMTP_FROM: ${SMTP_FROM:-}
@@ -47,6 +62,10 @@ services:
     build: runtime
     restart: unless-stopped
     environment:
+      RUNTIME_DATABASE_URL: postgres://doze:${POSTGRES_PASSWORD}@db/doze
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-https://cloud.langfuse.com}
       RUNTIME_TOKEN: ${RUNTIME_TOKEN:?execute npm run setup}
     volumes: [checkpoints:/data]
     healthcheck:
@@ -58,6 +77,8 @@ services:
     build: integrations
     restart: unless-stopped
     environment:
+      DATABASE_URL: postgres://doze:${POSTGRES_PASSWORD}@db/doze
+      DOZE_OAUTH_KEY: ${DOZE_OAUTH_KEY:-}
       DOZE_URL: http://app:3000
       DOZE_ALLOWED_HOSTS: ${DOZE_ALLOWED_HOSTS:-localhost,127.0.0.1}
       DOZE_ISSUER: ${DOZE_ISSUER:-}

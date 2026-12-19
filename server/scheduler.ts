@@ -27,7 +27,12 @@ export function schedule(s: Space, now = new Date()) {
         const msg = t.title + " · " + t.date + " " + t.time;
         notify(s, msg);
         t.sent = true;
-        if (s.window?.email!==false && at.time >= (s.window?.start??"08:00") && at.time < (s.window?.end??"21:00")) messages.push(msg);
+        if (
+          s.window?.email !== false &&
+          at.time >= (s.window?.start ?? "08:00") &&
+          at.time < (s.window?.end ?? "21:00")
+        )
+          messages.push(msg);
       }
     }
     if (w < 1 || w > 12) continue;

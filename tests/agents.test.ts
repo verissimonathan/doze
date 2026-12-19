@@ -56,3 +56,21 @@ test("Repasse exige aprovação da versão vigente e preserva memória privada",
   });
   assert.ok(!JSON.stringify(view(s, "")).includes("cipher"));
 });
+test("delegação direta limita a leitura e revalida as permissões", () => {
+  const s = createSpace("Bia", "UTC", true),
+    p = s.plans[0],
+    a = p.agents[0],
+    taskId = p.tasks[0].id;
+  action(s, { action: "runAgent", id: a.id, taskId }, String);
+  const c = permitted(p, a, p.runs[0], s.timezone);
+  assert.deepEqual(
+    c.tasks.map((t) => t.id),
+    [taskId],
+  );
+  assert.equal(c.score, null);
+  a.tools = ["goals"];
+  assert.throws(() => permitted(p, a, p.runs[0], s.timezone));
+  assert.throws(() =>
+    action(s, { action: "runAgent", id: a.id, taskId }, String),
+  );
+});

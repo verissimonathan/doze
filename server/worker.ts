@@ -1,3 +1,4 @@
+import { deliver } from "./automation.ts";
 import nodemailer from "nodemailer";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
@@ -16,6 +17,7 @@ const output = z.object({
   usage: z.unknown(),
 });
 async function processAccount(owner: string, email: string) {
+  await deliver(owner, email);
   if (process.env.COMPOSIO_API_KEY) {
     const job = await edit(owner, async (s) => {
       const now = clock(s.timezone);
@@ -53,7 +55,10 @@ async function processAccount(owner: string, email: string) {
         pub.externalId = externalId;
         pub.status = externalId ? "published" : "uncertain";
         const task = p.tasks.find((t) => t.id === pub.taskId);
-        if (task && externalId) task.done = true;
+        if (task && externalId) {
+          task.done = true;
+          task.evidence = externalId;
+        }
         notify(
           s,
           externalId
@@ -111,7 +116,7 @@ async function processAccount(owner: string, email: string) {
     }
     return { messages, work: null };
   });
-  if (mail && messages.length && !email.endsWith("@example.invalid")) {
+  if (mail && email && messages.length && !email.endsWith("@example.invalid")) {
     try {
       await mail.sendMail({
         to: email,
@@ -193,10 +198,12 @@ while (true) {
         await pool.query(
           "DELETE FROM accounts WHERE expires<now(); DELETE FROM credentials WHERE expires<now()",
         );
-        const { rows } = await pool.query("SELECT id,email FROM accounts");
+        const { rows } = await pool.query(
+          "SELECT id,email,verified FROM accounts",
+        );
         for (const row of rows)
           try {
-            await processAccount(row.id, row.email);
+            await processAccount(row.id, row.verified ? row.email : "");
           } catch {
             console.error("Erro de processamento de conta");
           }

@@ -464,6 +464,15 @@ function App() {
                 {t.time}
               </time>
             </button>
+            {s.agents.length > 0 && (
+              <button
+                title="Delegar"
+                aria-label={"Delegar " + t.title}
+                onClick={() => open("Delegar tarefa", t)}
+              >
+                <Bot size={17} />
+              </button>
+            )}
           </div>
         ))}
       {!daily(d).length && (
@@ -1026,6 +1035,37 @@ function App() {
                   ))}
               </>
             )}
+            {modal === "Delegar tarefa" && (
+              <>
+                <p>{item.title}</p>
+                <small>
+                  Apenas esta tarefa será incluída na leitura de compromissos.
+                  As demais permissões continuam válidas. Modelos externos podem
+                  gerar custos.
+                </small>
+                {s.agents
+                  .filter(
+                    (a: Row) =>
+                      !a.paused &&
+                      (!a.goalId || a.goalId === item.goalId) &&
+                      (!a.tools || a.tools.includes("tasks")),
+                  )
+                  .map((a: Row) => (
+                    <button
+                      key={a.id}
+                      onClick={() =>
+                        submit("runAgent", { id: a.id, taskId: item.id })
+                      }
+                    >
+                      <Bot />
+                      {a.name} · {a.provider}
+                    </button>
+                  ))}
+                <button className="link" onClick={() => go(5)}>
+                  Configurar agentes
+                </button>
+              </>
+            )}
             {modal === "Registrar evidência" &&
               form(
                 "complete",
@@ -1141,7 +1181,7 @@ function App() {
                 <>
                   {field("name", "Nome")}
                   {field("start", "Início", "date", add(last, 1))}
-                  {area("vision", "Visão anual")}
+                  {area("vision", "Visão do ciclo")}
                 </>,
               )}
             {modal === "Publicar no Instagram" && (
@@ -1192,7 +1232,7 @@ function App() {
                       </small>
                     </>,
                     "actions",
-                    { id: item.id },
+                    { id: item.id, revision: item.revision ?? 0 },
                   )
                 )}
               </>

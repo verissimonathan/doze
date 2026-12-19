@@ -1,4 +1,15 @@
-import { useState } from "react";
+import { templates } from "./templates";
+import {
+  Compass,
+  CalendarRange,
+  MessagesSquare,
+  Search,
+  Feather,
+  Plus,
+  Play,
+  Pause,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 type Row = Record<string, any>;
 const roles: Record<string, string> = {
   architect: "Goal Architect",
@@ -17,12 +28,15 @@ const labels: Row = {
   cancelled: "Cancelado",
   rejected: "Rejeitado",
 };
-const cloud = import.meta.env.VITE_CLOUD === "1";
-function Builder({ a = {}, goals, submit }: Row) {
+
+function Builder({ a = {}, goals, submit, cloud }: Row) {
   const [provider, setProvider] = useState(a.provider ?? "local");
   return (
-    <details>
-      <summary>{a.id ? "Configurar agente" : "Novo agente"}</summary>
+    <details open={!a.id && !!a.kind}>
+      <summary>
+        {!a.id && <Plus size={17} />}
+        {a.id ? "Configurar agente" : "Novo agente"}
+      </summary>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -206,16 +220,41 @@ function Builder({ a = {}, goals, submit }: Row) {
 }
 export function Agents({ s, submit, open }: Row) {
   const agents: Row[] = s.agents;
+  const [selected, choose] = useState(-1);
+  useEffect(() => choose(-1), [agents.length, s.cycle.id]);
+  const icons = [Compass, CalendarRange, MessagesSquare, Search, Feather];
   return (
-    <section>
-      {cloud && (
+    <section className="studio">
+      <div>
+        <h2>Comece com um modelo</h2>
+        <p>Escolha uma função e revise os dados que o agente poderá ler.</p>
+      </div>
+      <div className="recipes">
+        {templates.map((t, i) => {
+          const Icon = icons[i];
+          return (
+            <button
+              key={t.kind}
+              aria-pressed={selected === i}
+              onClick={() => choose(i)}
+            >
+              <Icon />
+              <strong>{t.name}</strong>
+              <small>{t.criterion}</small>
+            </button>
+          );
+        })}
+      </div>
+      {s.inline && (
         <p>Modelos locais. Agendamentos são verificados com o app aberto.</p>
       )}
       <article>
         <Builder
+          cloud={s.inline}
+          a={templates[selected]}
           goals={s.goals}
           submit={submit}
-          key={s.cycle.id + "-" + agents.length}
+          key={s.cycle.id + "-" + agents.length + "-" + selected}
         />
       </article>
       {agents.map((a) => (
@@ -232,17 +271,18 @@ export function Agents({ s, submit, open }: Row) {
               disabled={a.paused}
               onClick={() => submit("runAgent", { id: a.id })}
             >
-              Executar
+              <Play size={16} /> Executar
             </button>
             <button
               onClick={() =>
                 submit("pauseAgent", { id: a.id, paused: !a.paused })
               }
             >
+              {a.paused ? <Play size={16} /> : <Pause size={16} />}{" "}
               {a.paused ? "Retomar" : "Pausar"}
             </button>
           </div>
-          <Builder a={a} goals={s.goals} submit={submit} />
+          <Builder cloud={s.inline} a={a} goals={s.goals} submit={submit} />
         </article>
       ))}
       <h2>Histórico</h2>
@@ -260,6 +300,13 @@ export function Agents({ s, submit, open }: Row) {
               {a?.name} · {labels[r.status]} ·{" "}
               {new Date(r.createdAt).toLocaleString("pt-BR")}
             </small>
+            {r.taskId && (
+              <p>
+                Compromisso ·{" "}
+                {s.tasks.find((t: Row) => t.id === r.taskId)?.title ||
+                  "Removido"}
+              </p>
+            )}
             {r.sourceId && (
               <small>
                 Repasse de{" "}
