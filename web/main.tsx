@@ -26,6 +26,7 @@ import "@fontsource-variable/dm-sans/index.css";
 import "@fontsource/dm-serif-display/latin-400.css";
 import "./style.css";
 
+const cloud = import.meta.env.VITE_CLOUD === "1";
 const pages = [
   "Hoje",
   "Semana",
@@ -242,6 +243,12 @@ function App() {
             </button>
           </article>
           <article>
+            {cloud && (
+              <small>
+                Crie uma conta para salvar seus planos. A demonstração expira em
+                24 horas.
+              </small>
+            )}
             <h2>{reg ? "Crie sua conta" : "Entrar no Doze"}</h2>
             {form(
               "",
@@ -720,6 +727,13 @@ function App() {
         )}
         {page === 5 && (
           <section>
+            {cloud && (
+              <p>
+                Neste piloto, os agentes usam modelos de texto locais.
+                Agendamentos e lembretes são verificados enquanto o app está
+                aberto.
+              </p>
+            )}
             {plus("Novo agente", () => open("Novo agente"))}
             {agents.map((a: Row) => (
               <article key={a.id}>
@@ -1099,8 +1113,8 @@ function App() {
                     Provedor
                     <select name="provider" onChange={(e) => V(e.target.value)}>
                       <option value="local">Local</option>
-                      <option value="openai">OpenAI</option>
-                      <option value="anthropic">Anthropic</option>
+                      {!cloud && <option value="openai">OpenAI</option>}
+                      {!cloud && <option value="anthropic">Anthropic</option>}
                     </select>
                   </label>
                   {provider !== "local" && (

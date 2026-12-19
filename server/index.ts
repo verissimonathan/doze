@@ -1,3 +1,4 @@
+import { refresh } from "./cloud.ts";
 import express, { type Response } from "express";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
@@ -17,6 +18,8 @@ import {
 } from "./domain.ts";
 import { pool, init, digest, edit, seal } from "./db.ts";
 const app = express();
+const cloud = process.env.VERCEL === "1";
+if (cloud) app.set("trust proxy", 1);
 const random = () => randomBytes(32).toString("base64url");
 const derive = promisify(scrypt);
 const login = z.object({
@@ -25,7 +28,7 @@ const login = z.object({
 });
 const cookie = {
   httpOnly: true,
-  secure: process.env.SECURE_COOKIES === "true",
+  secure: cloud || process.env.SECURE_COOKIES === "true",
   sameSite: "lax" as const,
   path: "/",
 };
@@ -47,7 +50,7 @@ app.use(
 );
 app.use("/api/import", express.json({ limit: "4mb" }));
 app.use(express.json({ limit: "64kb" }));
-app.get("/health", async (_req, res) => {
+app.get(["/health", "/api/health"], async (_req, res) => {
   await pool.query("SELECT 1");
   res.json({ ok: true });
 });
@@ -64,6 +67,10 @@ app.post(
   ["/api/register", "/api/demo", "/api/login"],
   rateLimit({ windowMs: 60000, limit: 25 }),
   async (req, res) => {
+    if (cloud) {
+      await pool.query("DELETE FROM accounts WHERE expires < now()");
+      await pool.query("DELETE FROM credentials WHERE expires < now()");
+    }
     const demo = req.path === "/api/demo";
     if (demo && process.env.ALLOW_DEMO === "false")
       throw new Problem("Demonstração desativada", 403);
@@ -166,9 +173,13 @@ app.post("/api/tokens", async (req, res) => {
 });
 app.get("/api/state", async (_req, res) => {
   const { owner, email, scope } = res.locals.auth;
-  const s = (
-    await pool.query("SELECT space FROM accounts WHERE id=$1", [owner])
-  ).rows[0].space;
+  const s = cloud
+    ? await edit(owner, async (space) => {
+        refresh(space);
+        return space;
+      })
+    : (await pool.query("SELECT space FROM accounts WHERE id=$1", [owner]))
+        .rows[0].space;
   res.json({
     ...view(s, email),
     accountId: owner,
@@ -213,7 +224,12 @@ app.post("/api/actions", async (req, res) => {
         "DELETE FROM credentials WHERE owner=$1 AND id=$2 AND scope!='session'",
         [owner, z.uuid().parse(req.body.id)],
       );
-    else action(s, req.body, seal);
+    else {
+      if (cloud && type === "createAgent" && req.body.provider !== "local")
+        throw new Problem("A versão hospedada aceita apenas agentes locais.");
+      action(s, req.body, seal);
+      if (cloud) refresh(s);
+    }
     await c.query("INSERT INTO events(owner,actor,action) VALUES($1,$2,$3)", [
       owner,
       id,
@@ -243,5 +259,10 @@ app.use(((e, req, res, next) => {
     res.status(500).json({ error: "Erro interno" });
   }
 }) as express.ErrorRequestHandler);
-await init();
-app.listen(Number(process.env.PORT || 3000), () => console.log("Doze online"));
+export default app;
+if (!process.env.VERCEL) {
+  await init();
+  app.listen(Number(process.env.PORT || 3000), () =>
+    console.log("Doze online"),
+  );
+}

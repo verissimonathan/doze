@@ -6,7 +6,15 @@ import {
   createDecipheriv,
 } from "node:crypto";
 import { Problem, type Space } from "./domain.ts";
-export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+if (process.env.VERCEL && !process.env.DATABASE_URL)
+  throw new Error("DATABASE_URL ausente");
+export const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: process.env.VERCEL ? 3 : 10,
+  connectionTimeoutMillis: 8000,
+  idleTimeoutMillis: 10000,
+});
+pool.on("error", () => console.error("Conexão ociosa interrompida"));
 export const digest = (s: string) =>
   createHash("sha256").update(s).digest("hex");
 function secret() {
