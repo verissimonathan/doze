@@ -25,6 +25,8 @@ export const zone = z
 const gid = z.string().max(50).default("");
 const amount = z.number().min(0).max(1e12);
 const goal = z.object({
+  strategy: text.optional(),
+  history: z.array(z.object({date, current:amount})).max(500).optional(),
   title: name,
   area: z.string().trim().max(100).default(""),
   unit: z.string().trim().max(50).default(""),
@@ -34,6 +36,10 @@ const goal = z.object({
 const task = z.object({
   title: name,
   goalId: gid,
+  duration: z.number().int().min(1).max(1440).optional(),
+  requireEvidence: z.boolean().optional(),
+  evidence: text.optional(),
+  series: z.uuid().optional(),
   date,
   time: z.union([time, z.literal("")]).default(""),
   reminder: z.number().int().min(-1).max(10080).default(-1),
@@ -73,7 +79,13 @@ export type Run = {
   decision?: "approve" | "reject";
   usage?: unknown;
 };
+const retrospective = z.object({wins:text, lessons:text, changes:text});
+const annual = z.record(z.string().regex(/^\d{4}$/),text);
+const reflection = z.object({week:z.number().int().min(1).max(12), partner:name, next:text, obstacle:text});
 export type Plan = {
+  retro?: z.infer<typeof retrospective>;
+  meetings?: z.infer<typeof reflection>[];
+  capacity?: number;
   id: string;
   name: string;
   start: string;
@@ -92,6 +104,9 @@ export type Plan = {
   reviews: { week: number; text: string; score: number | null }[];
 };
 export type Space = {
+  rules?:import("./automation.ts").Rule[];
+  window?:{start:string;end:string;email:boolean};
+  annual?: z.infer<typeof annual>;
   name: string;
   timezone: string;
   selected: string;
@@ -289,15 +304,40 @@ export function action(
     case "selectCycle":
       s.selected = find(s.plans, b.id).id;
       break;
+    case "annual":
+      (s.annual??={})[z.string().regex(/^\d{4}$/).parse(b.year)] = text.parse(b.vision);
+      break;
+    case "strategy":
+      find(p.goals,b.id).strategy=text.parse(b.strategy);
+      break;
+    case "cycleSettings":
+      p.vision=text.parse(b.vision);
+      p.capacity=z.number().int().min(1).max(10080).parse(b.capacity);
+      break;
+    case "meeting": {
+      const entry=reflection.parse(b);
+      p.meetings=[...(p.meetings??[]).filter(m=>m.week!==entry.week),entry];
+      break;
+    }
+    case "retrospective":
+      p.retro=retrospective.parse(b);
+      break;
     case "createGoal":
-      p.goals.push({ ...goal.parse(b), id: id() });
+      p.goals.push({ ...goal.parse(b), history:[], id: id() });
       break;
     case "progress":
-      find(p.goals, b.id).current = amount.parse(b.current);
+      {
+        const g=find(p.goals,b.id);
+        g.current=amount.parse(b.current);
+        const today=clock(s.timezone).date;
+        g.history=[...(g.history??[]).filter(v=>v.date!==today),{date:today,current:g.current}].slice(-500);
+      }
       break;
     case "updateTask":
     case "createTask": {
       const t = task.parse(b);
+      delete t.evidence;
+      delete t.series;
       checkGoal(t.goalId);
       if (week(p, t.date) < 1 || week(p, t.date) > 12)
         throw new Problem("A data precisa estar dentro do ciclo.");
@@ -305,24 +345,46 @@ export function action(
         const old = find(p.tasks, b.id);
         if (!old.extra && frozen(old.date))
           throw new Problem("Semana encerrada");
+        if (old.done && t.requireEvidence && !old.evidence) throw new Problem("Registre a evidência antes de exigir comprovação.");
         Object.assign(old, t, { sent: false, extra: frozen(t.date) });
       } else {
-        for (let d = t.date; week(p, d) <= 12; d = add(d, 7)) {
+        const days = z.array(z.number().int().min(0).max(6)).min(1).max(7).optional().parse(b.days);
+        const interval = z.number().int().min(1).max(12).default(1).parse(b.interval);
+        const series = days || b.repeat === true ? id() : undefined;
+        const until = b.until ? date.parse(b.until) : add(p.start,83);
+        const before=p.tasks.length;
+        for (let d = t.date; week(p, d) <= 12 && d<=until; d = add(d, days?1:7)) {
+          if(days && !days.includes(new Date(d).getUTCDay())) continue;
+          if((week(p,d)-week(p,t.date))%interval) continue;
           p.tasks.push({
-            ...t,
+            ...t, series,
             date: d,
             id: id(),
             done: false,
             extra: frozen(d),
           });
-          if (b.repeat !== true) break;
+          if (!series) break;
         }
+        if(p.tasks.length===before)throw new Problem("Nenhum dia selecionado nesse intervalo.");
       }
       break;
     }
-    case "complete":
-      find(p.tasks, b.id).done = z.boolean().parse(b.done);
+    case "complete": {
+      const t=find(p.tasks,b.id);
+      const done=z.boolean().parse(b.done);
+      if(t.done===done) break;
+      const evidence=text.parse(b.evidence);
+      if(done && t.requireEvidence && !evidence)throw new Problem("Registre a evidência da execução.");
+      t.done=done;
+      t.evidence=done?evidence:"";
       break;
+    }
+    case "stopSeries": {
+      const t=find(p.tasks,b.id);
+      if(!t.series) throw new Problem("Sem recorrência");
+      p.tasks=p.tasks.filter(x=>x.series!==t.series||x.date<t.date||x.done||(!x.extra&&frozen(x.date)));
+      break;
+    }
     case "deleteTask": {
       const t = find(p.tasks, b.id);
       if (!t.extra && frozen(t.date)) throw new Problem("Semana encerrada");
@@ -417,6 +479,10 @@ export function view(s: Space, email: string) {
     cycle: find(cycles, p.id),
     cycles,
     week: Math.min(12, Math.max(1, week(p, clock(s.timezone).date))),
+    annual: s.annual??{},
+    capacity: p.capacity??600,
+    retro:p.retro,
+    meetings:p.meetings??[],
     goals: p.goals,
     tasks: p.tasks,
     confirmed: p.confirmed ?? [],
@@ -432,7 +498,9 @@ export function view(s: Space, email: string) {
 export function portable(s: Space) {
   return {
     version: 1,
-    plans: s.plans.map(({ name, start, vision, goals, tasks, reviews }) => ({
+    annual:s.annual,
+    plans: s.plans.map(({ name, start, vision, goals, tasks, reviews, retro, meetings, capacity,confirmed }) => ({
+      retro,meetings,capacity,confirmed,
       name,
       start,
       vision,
@@ -446,10 +514,15 @@ export function importPlans(s: Space, data: unknown) {
   const plans = z
     .object({
       version: z.literal(1),
+      annual:annual.optional(),
       plans: z
         .array(
           z.object({
             name,
+            retro:retrospective.optional(),
+            meetings:z.array(reflection).optional(),
+            confirmed:z.array(z.number().int().min(1).max(12)).optional(),
+            capacity:z.number().int().min(1).max(10080).optional(),
             start: date,
             vision: text,
             goals: z.array(goal.extend({ id: z.uuid() })),
@@ -468,8 +541,9 @@ export function importPlans(s: Space, data: unknown) {
         .min(1)
         .max(100),
     })
-    .parse(data).plans;
-  for (const record of plans) {
+    .parse(data);
+  s.annual={...plans.annual,...s.annual};
+  for (const record of plans.plans) {
     const p = newPlan(record.name, record.start, record.vision);
     const ids = new Map(record.goals.map((g) => [g.id, id()]));
     p.goals = record.goals.map((g) => ({ ...g, id: ids.get(g.id)! }));
@@ -482,6 +556,10 @@ export function importPlans(s: Space, data: unknown) {
         throw new Problem("Compromisso inválido no arquivo");
       return { ...t, id: id(), goalId: ids.get(t.goalId) ?? "", reminder: -1 };
     });
+    p.retro=record.retro;
+    p.meetings=record.meetings;
+    p.confirmed=record.confirmed;
+    p.capacity=record.capacity;
     p.reviews = record.reviews;
     s.plans.push(p);
   }

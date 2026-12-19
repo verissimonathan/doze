@@ -45,6 +45,10 @@ export async function init() {
     await c.query(`CREATE TABLE IF NOT EXISTS accounts (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),email text UNIQUE NOT NULL,
  password text NOT NULL,space jsonb NOT NULL,expires timestamptz);
+ ALTER TABLE accounts ADD COLUMN IF NOT EXISTS verified timestamptz;
+ CREATE TABLE IF NOT EXISTS access_links(owner uuid REFERENCES accounts ON DELETE CASCADE,kind text NOT NULL,hash text PRIMARY KEY,expires timestamptz NOT NULL DEFAULT now()+interval '30 minutes');
+ DELETE FROM access_links WHERE expires<now();
+ CREATE TABLE IF NOT EXISTS artifacts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),owner uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,run uuid NOT NULL,language text NOT NULL,status text NOT NULL DEFAULT 'queued',source text,output text,created timestamptz DEFAULT now(),started timestamptz,UNIQUE(owner,run));
  CREATE TABLE IF NOT EXISTS credentials (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),owner uuid REFERENCES accounts ON DELETE CASCADE,
  name text NOT NULL,hash text UNIQUE NOT NULL,scope text NOT NULL,expires timestamptz);

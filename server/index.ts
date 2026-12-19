@@ -1,3 +1,7 @@
+import {artifacts} from "./artifacts.ts";
+import {configure,connect,connections} from "./automation.ts";
+import {access,canMail} from './access.ts';
+import {spec} from './openapi.ts';
 import { refresh } from "./cloud.ts";
 import express, { type Response } from "express";
 import helmet from "helmet";
@@ -19,6 +23,7 @@ import {
 import { pool, init, digest, edit, seal } from "./db.ts";
 const app = express();
 const cloud = process.env.VERCEL === "1";
+const inline=cloud&&process.env.EXTERNAL_WORKER!=="true";
 if (cloud) app.set("trust proxy", 1);
 const random = () => randomBytes(32).toString("base64url");
 const derive = promisify(scrypt);
@@ -48,6 +53,13 @@ app.use(
     strictTransportSecurity: cookie.secure ? undefined : false,
   }),
 );
+let ready:Promise<void>|undefined;
+app.use('/api',async(req,res,next)=>{
+ if(cloud)await (ready??=init().catch(e=>{ready=undefined;throw e}));
+ req.url=req.url.replace(/^\/v1\//,'/');
+ next();
+});
+app.get('/api/openapi.json',(_req,res)=>res.json(spec));
 app.use("/api/import", express.json({ limit: "4mb" }));
 app.use(express.json({ limit: "64kb" }));
 app.get(["/health", "/api/health"], async (_req, res) => {
@@ -63,6 +75,7 @@ app.use("/api", (req, res, next) => {
     throw new Problem("Requisição inválida", 403);
   next();
 });
+access(app);
 app.post(
   ["/api/register", "/api/demo", "/api/login"],
   rateLimit({ windowMs: 60000, limit: 25 }),
@@ -117,7 +130,7 @@ app.post(
     res.cookie("doze", session, { ...cookie, maxAge: 2592000000 });
     res.json({
       ...view(user.space, email),
-      accountId: user.id,
+      accountId: user.id,verified:Boolean(user.verified),canMail,inline,
       tokens: await listTokens(user.id),
     });
   },
@@ -139,7 +152,7 @@ app.use("/api", async (req, res, next) => {
     token &&
     (
       await pool.query(
-        `SELECT c.id,c.owner,c.scope,a.email FROM credentials c JOIN accounts a ON a.id=c.owner WHERE c.hash=$1 AND (c.expires IS NULL OR c.expires>now()) AND (a.expires IS NULL OR a.expires>now())`,
+        `SELECT c.id,c.owner,c.scope,a.email,a.verified FROM credentials c JOIN accounts a ON a.id=c.owner WHERE c.hash=$1 AND (c.expires IS NULL OR c.expires>now()) AND (a.expires IS NULL OR a.expires>now())`,
         [digest(token)],
       )
     ).rows[0];
@@ -152,6 +165,22 @@ function personal(res: Response) {
   if (res.locals.auth.scope !== "session")
     throw new Problem("Acesso restrito à interface pessoal", 403);
 }
+artifacts(app,personal);
+app.get("/api/connections",async(_req,res)=>{
+ personal(res);
+ const owner=res.locals.auth.owner;
+ const {space}= (await pool.query("SELECT space FROM accounts WHERE id=$1",[owner])).rows[0];
+ res.json({...await connections(owner),rules:space.rules??[],window:space.window,inline});
+});
+app.post("/api/connections",async(req,res)=>{
+ personal(res);res.json(await connect(res.locals.auth.owner,req.body.toolkit));
+});
+app.post("/api/automate",async(req,res)=>{
+ personal(res);
+ if(inline)throw new Problem("Ative o worker para usar automações.");
+ if(req.body.channel==="gmail"&&!res.locals.auth.verified)throw new Problem("Confirme o e-mail antes de enviar.");
+ await edit(res.locals.auth.owner,async s=>configure(s,req.body));res.json({ok:true});
+});
 app.post("/api/logout", async (_req, res) => {
   personal(res);
   await pool.query("DELETE FROM credentials WHERE id=$1", [res.locals.auth.id]);
@@ -171,9 +200,14 @@ app.post("/api/tokens", async (req, res) => {
   );
   res.json({ token });
 });
+function present(s:Parameters<typeof view>[0],email:string,scope:string){
+ const state=view(s,email);
+ if(scope!=="session")for(const agent of state.agents)Reflect.deleteProperty(agent,"memory");
+ return state;
+}
 app.get("/api/state", async (_req, res) => {
   const { owner, email, scope } = res.locals.auth;
-  const s = cloud
+  const s = inline
     ? await edit(owner, async (space) => {
         refresh(space);
         return space;
@@ -181,8 +215,8 @@ app.get("/api/state", async (_req, res) => {
     : (await pool.query("SELECT space FROM accounts WHERE id=$1", [owner]))
         .rows[0].space;
   res.json({
-    ...view(s, email),
-    accountId: owner,
+    ...present(s, email,scope),
+    accountId: owner,verified:Boolean(res.locals.auth.verified),canMail,inline,
     tokens: scope === "session" ? await listTokens(owner) : [],
   });
 });
@@ -207,7 +241,7 @@ app.post("/api/actions", async (req, res) => {
     scope === "read" ||
     (scope === "write" &&
       [
-        "decide",
+        "updateAgent","editRun","cancelRun","retryRun","handoff","rateRun","decide",
         "settings",
         "revokeToken",
         "selectCycle",
@@ -225,21 +259,21 @@ app.post("/api/actions", async (req, res) => {
         [owner, z.uuid().parse(req.body.id)],
       );
     else {
-      if (cloud && type === "createAgent" && req.body.provider !== "local")
+      if (inline && ["createAgent","updateAgent"].includes(type) && req.body.provider && req.body.provider !== "local")
         throw new Problem("A versão hospedada aceita apenas agentes locais.");
       action(s, req.body, seal);
-      if (cloud) refresh(s);
+      if (inline) refresh(s);
     }
     await c.query("INSERT INTO events(owner,actor,action) VALUES($1,$2,$3)", [
       owner,
       id,
       type,
     ]);
-    return view(s, email);
+    return present(s, email,scope);
   });
   res.json({
     ...state,
-    accountId: owner,
+    accountId: owner,verified:Boolean(res.locals.auth.verified),canMail,inline,
     tokens: scope === "session" ? await listTokens(owner) : [],
   });
 });
