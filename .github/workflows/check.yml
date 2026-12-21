@@ -1,0 +1,25 @@
+name: Verificar Doze
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci && npm --prefix web ci && npm --prefix integrations ci
+      - run: npm run check && npm test && npm --prefix web run build
+      - run: npm --prefix integrations run check && npm --prefix integrations test
+      - run: |
+          export CHROMIUM="$(command -v google-chrome)"
+          sh tests/acceptance.sh
+          sh tests/hosted.sh

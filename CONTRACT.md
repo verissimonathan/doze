@@ -25,3 +25,24 @@ Consulte o estado para acompanhar execuções assíncronas. O primeiro ciclo com
 - GET /api/export e POST /api/import transferem JSON de planejamento com version 1 e plans. A importação limita o corpo a 4 MB, troca IDs e desliga lembretes.
 - A sessão web controla importação, exportação, tokens e as ações decide, settings, revokeToken, selectCycle, createAgent, publish, confirmWeek e resolveWeek. Clientes write podem executar agentes configurados. Token read só consulta o estado.
 - Erros usam 400 para entrada inválida, 401 para autenticação, 403 para permissão, 404 para item ausente e 409 para decisão ou publicação já registrada.
+
+## Versão 1 e extensões
+
+O servidor preserva os caminhos /api anteriores. O contrato de integração está em GET /api/v1/openapi.json. O mesmo corpo JSON vale para POST /api/v1/actions. Envie Content-Type application/json, inclusive em comandos com corpo vazio.
+
+| Operação | Campos e regras |
+| --- | --- |
+| annual, cycleSettings, strategy | year como quatro dígitos e vision para o ano. vision e capacity em minutos para o ciclo. id e strategy para a meta |
+| createTask | duration em minutos, days com domingo 0 até sábado 6, interval de 1 a 12 semanas, until inclusivo, requireEvidence booleano |
+| complete, stopSeries | evidence obrigatório quando solicitado ao concluir. stopSeries recebe id da ocorrência inicial |
+| meeting, retrospective | week, partner, obstacle, next para o encontro. wins, lessons, changes para a pausa |
+| createAgent, updateAgent | kind aceita review, architect, planner, coach, research e editorial. tools pode conter cycle, tasks, goals, memory e handoff. model, criterion, memory, budget, rate e maxTokens configuram o pedido |
+| runAgent | id do agente e taskId opcional para restringir a leitura a uma tarefa |
+| editRun, decide, rateRun, handoff, publish | id da execução e revision da versão exibida, inicialmente 0. Enviar respectivamente text, decision, rating de 1 a 5, agentId ou a reserva de publicação |
+| cancelRun, retryRun | id da execução. O histórico distingue cancelamento de falha |
+
+Somente a sessão pessoal pode administrar agentes, editar, cancelar, retomar, avaliar, repassar e aprovar. O token de escrita pode disparar um agente já configurado. A memória cadastrada não aparece no estado de clientes Bearer. O texto produzido pode refletir informações que o agente leu.
+
+POST /api/v1/access recebe email e kind igual a verify ou reset. POST /api/v1/redeem recebe kind, token e password em caso de reset. POST /api/v1/connections recebe toolkit. GET no mesmo caminho lista as contas ativas e automações. POST /api/v1/automate aceita taskId, channel, account, trigger e minutes. Use channel igual a agent, googlecalendar, gmail ou webhook. trigger aceita now, completed ou before. Para cancelar envie cancel com o ID da regra. Para preferências envie window com start, end e email booleano.
+
+POST /api/v1/sandbox recebe run, language igual a python ou node e source idêntico ao texto aprovado. GET /api/v1/sandbox lista trabalhos. GET /api/v1/artifact?id=UUID retorna o texto de um trabalho pronto. Essas operações exigem sessão pessoal.

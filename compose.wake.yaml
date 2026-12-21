@@ -1,0 +1,10 @@
+services:
+  worker:
+    environment:
+      WAKE_FILE: /signals/wake
+    volumes:
+      - signals:/signals:ro
+volumes:
+  signals:
+    external: true
+    name: doze-cloud-signals

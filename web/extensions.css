@@ -1,0 +1,188 @@
+.dz-panel {
+  background: var(--panel);
+  color: var(--ink);
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  margin: 16px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dz-panel summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  font-size: 15px;
+  padding: 17px;
+}
+.dz-panel summary:after {
+  content: "+";
+  margin-left: auto;
+  color: var(--green);
+}
+.dz-panel[open] summary:after {
+  content: "−";
+}
+.dz-panel summary svg {
+  width: 19px;
+  height: 19px;
+  color: var(--green);
+  flex: none;
+}
+.dz-panel > div,
+.dz-panel > form {
+  padding: 0 18px 18px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.dz-panel form {
+  display: grid;
+  gap: 14px;
+  padding-block: 16px;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.dz-panel fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.dz-panel label,
+.dz-panel legend {
+  display: grid;
+  font-size: 14px;
+  gap: 6px;
+}
+.dz-panel :is(input, select, textarea) {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 9px;
+}
+.dz-panel .dz-check,
+.dz-days {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dz-days label {
+  flex: 1;
+  justify-items: center;
+  padding-block: 10px;
+}
+.dz-panel input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--green);
+}
+.dz-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+}
+.dz-bars {
+  display: flex;
+  gap: 6px;
+  align-items: end;
+  overflow: auto;
+  font-size: 12px;
+}
+.dz-bars > div {
+  display: grid;
+  flex: 1;
+  text-align: center;
+  gap: 6px;
+}
+.dz-bars i {
+  background: var(--green);
+  border-radius: 4px;
+  min-height: 2px;
+}
+.dz-panel button {
+  white-space: normal;
+  min-height: 40px;
+}
+.dz-panel pre {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 300px;
+}
+.studio .line {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.studio .line label {
+  flex: 1 1 130px;
+}
+.studio summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+  color: var(--green);
+  font-weight: 600;
+  padding: 10px 0;
+}
+.studio summary:after {
+  content: "⌄";
+  margin-left: auto;
+}
+.studio details[open] > summary:after {
+  transform: rotate(180deg);
+}
+.studio .recipes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+  gap: 12px;
+}
+.studio .recipes button {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  text-align: left;
+  display: grid;
+  grid-template-rows: 30px auto 1fr;
+  align-items: start;
+  gap: 10px;
+  padding: 18px;
+  border-radius: 16px;
+  transition:
+    background 0.2s,
+    border-color 0.2s;
+}
+.studio .recipes button[aria-pressed="true"],
+.studio .recipes button:hover {
+  border-color: var(--green);
+  background: var(--faint);
+}
+.studio .recipes svg {
+  color: var(--green);
+}
+.studio .recipes small {
+  font-size: 13px;
+  line-height: 1.45;
+}
+.studio article {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 580px) {
+  .studio .recipes {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    padding: 4px;
+  }
+  .studio .recipes button {
+    flex: 0 0 68%;
+    scroll-snap-align: start;
+  }
+}

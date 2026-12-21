@@ -1,0 +1,46 @@
+name: doze-background
+services:
+  runtime:
+    build: runtime
+    restart: unless-stopped
+    environment:
+      RUNTIME_TOKEN: ${RUNTIME_TOKEN:?}
+      RUNTIME_DATABASE_URL: ${DATABASE_URL_UNPOOLED:?}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-https://cloud.langfuse.com}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  worker:
+    build: .
+    restart: unless-stopped
+    command: ["node","server/worker.ts"]
+    depends_on:
+      runtime:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL_UNPOOLED:?}
+      RUNTIME_TOKEN: ${RUNTIME_TOKEN:?}
+      DATA_KEY: ${DATA_KEY:?}
+      WORKER_INTERVAL_MS: ${WORKER_INTERVAL_MS:-15000}
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      COMPOSIO_API_KEY: ${COMPOSIO_API_KEY:-}
+      COMPOSIO_GMAIL_VERSION: ${COMPOSIO_GMAIL_VERSION:-}
+      COMPOSIO_GOOGLECALENDAR_VERSION: ${COMPOSIO_GOOGLECALENDAR_VERSION:-}
+      WEBHOOK_URL: ${WEBHOOK_URL:-}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+  mcp:
+    build: integrations
+    restart: unless-stopped
+    ports: ["127.0.0.1:${MCP_PORT:-3100}:3100"]
+    environment:
+      DOZE_URL: ${PUBLIC_URL:?}
+      DOZE_ALLOWED_HOSTS: ${DOZE_ALLOWED_HOSTS:?}
+      DOZE_REDIRECT_URIS: ${DOZE_REDIRECT_URIS:?}
+      DOZE_ISSUER: ${DOZE_ISSUER:?}
+      DOZE_OAUTH_KEY: ${DOZE_OAUTH_KEY:?}
+      DATABASE_URL: ${DATABASE_URL:?}

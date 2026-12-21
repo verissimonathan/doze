@@ -6,7 +6,15 @@ import {
   createDecipheriv,
 } from "node:crypto";
 import { Problem, type Space } from "./domain.ts";
-export const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+if (process.env.VERCEL && !process.env.DATABASE_URL)
+  throw new Error("DATABASE_URL ausente");
+export const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: process.env.VERCEL ? 3 : 10,
+  connectionTimeoutMillis: 8000,
+  idleTimeoutMillis: 10000,
+});
+pool.on("error", () => console.error("Conexão ociosa interrompida"));
 export const digest = (s: string) =>
   createHash("sha256").update(s).digest("hex");
 function secret() {
@@ -37,6 +45,10 @@ export async function init() {
     await c.query(`CREATE TABLE IF NOT EXISTS accounts (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),email text UNIQUE NOT NULL,
  password text NOT NULL,space jsonb NOT NULL,expires timestamptz);
+ ALTER TABLE accounts ADD COLUMN IF NOT EXISTS verified timestamptz;
+ CREATE TABLE IF NOT EXISTS access_links(owner uuid REFERENCES accounts ON DELETE CASCADE,kind text NOT NULL,hash text PRIMARY KEY,expires timestamptz NOT NULL DEFAULT now()+interval '30 minutes');
+ DELETE FROM access_links WHERE expires<now();
+ CREATE TABLE IF NOT EXISTS artifacts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),owner uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,run uuid NOT NULL,language text NOT NULL,status text NOT NULL DEFAULT 'queued',source text,output text,created timestamptz DEFAULT now(),started timestamptz,UNIQUE(owner,run));
  CREATE TABLE IF NOT EXISTS credentials (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),owner uuid REFERENCES accounts ON DELETE CASCADE,
  name text NOT NULL,hash text UNIQUE NOT NULL,scope text NOT NULL,expires timestamptz);

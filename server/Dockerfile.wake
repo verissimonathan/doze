@@ -1,0 +1,5 @@
+FROM node:24-alpine
+WORKDIR /app
+COPY wake.ts .
+USER node
+CMD ["node","wake.ts"]

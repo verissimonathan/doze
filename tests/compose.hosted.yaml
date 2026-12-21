@@ -1,0 +1,39 @@
+# Test-only stand-ins for a hosted PostgreSQL and the Vercel function.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: doze
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U doze"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  mcp:
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/.well-known/oauth-protected-resource/mcp').then(r=>process.exit(r.ok?0:1))"]
+      interval: 2s
+      timeout: 4s
+      retries: 15
+  app:
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 2s
+      timeout: 4s
+      retries: 15
+    build: .
+    environment:
+      VERCEL: "1"
+      EXTERNAL_WORKER: "true"
+      DATABASE_URL: ${DATABASE_URL:?}
+      DATA_KEY: ${DATA_KEY:?}
+    command: ["node", "--input-type=module", "-e", "import app from './server/index.ts'; app.listen(3000)"]
+    ports: ["127.0.0.1:${WEB_PORT}:3000"]
+    depends_on:
+      db:
+        condition: service_healthy
+  worker:
+    depends_on:
+      db:
+        condition: service_healthy

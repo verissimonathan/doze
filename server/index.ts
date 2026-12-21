@@ -1,3 +1,9 @@
+import { signal } from "./wake.ts";
+import { artifacts } from "./artifacts.ts";
+import { configure, connect, connections } from "./automation.ts";
+import { access, canMail } from "./access.ts";
+import { spec } from "./openapi.ts";
+import { refresh } from "./cloud.ts";
 import express, { type Response } from "express";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
@@ -17,6 +23,9 @@ import {
 } from "./domain.ts";
 import { pool, init, digest, edit, seal } from "./db.ts";
 const app = express();
+const cloud = process.env.VERCEL === "1";
+const inline = cloud && process.env.EXTERNAL_WORKER !== "true";
+if (cloud) app.set("trust proxy", 1);
 const random = () => randomBytes(32).toString("base64url");
 const derive = promisify(scrypt);
 const login = z.object({
@@ -25,7 +34,7 @@ const login = z.object({
 });
 const cookie = {
   httpOnly: true,
-  secure: process.env.SECURE_COOKIES === "true",
+  secure: cloud || process.env.SECURE_COOKIES === "true",
   sameSite: "lax" as const,
   path: "/",
 };
@@ -45,9 +54,20 @@ app.use(
     strictTransportSecurity: cookie.secure ? undefined : false,
   }),
 );
+let ready: Promise<void> | undefined;
+app.use("/api", async (req, res, next) => {
+  if (cloud)
+    await (ready ??= init().catch((e) => {
+      ready = undefined;
+      throw e;
+    }));
+  req.url = req.url.replace(/^\/v1\//, "/");
+  next();
+});
+app.get("/api/openapi.json", (_req, res) => res.json(spec));
 app.use("/api/import", express.json({ limit: "4mb" }));
 app.use(express.json({ limit: "64kb" }));
-app.get("/health", async (_req, res) => {
+app.get(["/health", "/api/health"], async (_req, res) => {
   await pool.query("SELECT 1");
   res.json({ ok: true });
 });
@@ -60,10 +80,15 @@ app.use("/api", (req, res, next) => {
     throw new Problem("Requisição inválida", 403);
   next();
 });
+access(app);
 app.post(
   ["/api/register", "/api/demo", "/api/login"],
   rateLimit({ windowMs: 60000, limit: 25 }),
   async (req, res) => {
+    if (cloud) {
+      await pool.query("DELETE FROM accounts WHERE expires < now()");
+      await pool.query("DELETE FROM credentials WHERE expires < now()");
+    }
     const demo = req.path === "/api/demo";
     if (demo && process.env.ALLOW_DEMO === "false")
       throw new Problem("Demonstração desativada", 403);
@@ -111,6 +136,9 @@ app.post(
     res.json({
       ...view(user.space, email),
       accountId: user.id,
+      verified: Boolean(user.verified),
+      canMail,
+      inline,
       tokens: await listTokens(user.id),
     });
   },
@@ -132,7 +160,7 @@ app.use("/api", async (req, res, next) => {
     token &&
     (
       await pool.query(
-        `SELECT c.id,c.owner,c.scope,a.email FROM credentials c JOIN accounts a ON a.id=c.owner WHERE c.hash=$1 AND (c.expires IS NULL OR c.expires>now()) AND (a.expires IS NULL OR a.expires>now())`,
+        `SELECT c.id,c.owner,c.scope,a.email,a.verified FROM credentials c JOIN accounts a ON a.id=c.owner WHERE c.hash=$1 AND (c.expires IS NULL OR c.expires>now()) AND (a.expires IS NULL OR a.expires>now())`,
         [digest(token)],
       )
     ).rows[0];
@@ -145,6 +173,33 @@ function personal(res: Response) {
   if (res.locals.auth.scope !== "session")
     throw new Problem("Acesso restrito à interface pessoal", 403);
 }
+artifacts(app, personal);
+app.get("/api/connections", async (_req, res) => {
+  personal(res);
+  const owner = res.locals.auth.owner;
+  const { space } = (
+    await pool.query("SELECT space FROM accounts WHERE id=$1", [owner])
+  ).rows[0];
+  res.json({
+    ...(await connections(owner)),
+    rules: space.rules ?? [],
+    window: space.window,
+    inline,
+  });
+});
+app.post("/api/connections", async (req, res) => {
+  personal(res);
+  res.json(await connect(res.locals.auth.owner, req.body.toolkit));
+});
+app.post("/api/automate", async (req, res) => {
+  personal(res);
+  if (inline) throw new Problem("Ative o worker para usar automações.");
+  if (req.body.channel === "gmail" && !res.locals.auth.verified)
+    throw new Problem("Confirme o e-mail antes de enviar.");
+  await edit(res.locals.auth.owner, async (s) => configure(s, req.body));
+  await signal();
+  res.json({ ok: true });
+});
 app.post("/api/logout", async (_req, res) => {
   personal(res);
   await pool.query("DELETE FROM credentials WHERE id=$1", [res.locals.auth.id]);
@@ -164,14 +219,27 @@ app.post("/api/tokens", async (req, res) => {
   );
   res.json({ token });
 });
+function present(s: Parameters<typeof view>[0], email: string, scope: string) {
+  const state = view(s, email);
+  if (scope !== "session")
+    for (const agent of state.agents) Reflect.deleteProperty(agent, "memory");
+  return state;
+}
 app.get("/api/state", async (_req, res) => {
   const { owner, email, scope } = res.locals.auth;
-  const s = (
-    await pool.query("SELECT space FROM accounts WHERE id=$1", [owner])
-  ).rows[0].space;
+  const s = inline
+    ? await edit(owner, async (space) => {
+        refresh(space);
+        return space;
+      })
+    : (await pool.query("SELECT space FROM accounts WHERE id=$1", [owner]))
+        .rows[0].space;
   res.json({
-    ...view(s, email),
+    ...present(s, email, scope),
     accountId: owner,
+    verified: Boolean(res.locals.auth.verified),
+    canMail,
+    inline,
     tokens: scope === "session" ? await listTokens(owner) : [],
   });
 });
@@ -196,6 +264,12 @@ app.post("/api/actions", async (req, res) => {
     scope === "read" ||
     (scope === "write" &&
       [
+        "updateAgent",
+        "editRun",
+        "cancelRun",
+        "retryRun",
+        "handoff",
+        "rateRun",
         "decide",
         "settings",
         "revokeToken",
@@ -213,17 +287,31 @@ app.post("/api/actions", async (req, res) => {
         "DELETE FROM credentials WHERE owner=$1 AND id=$2 AND scope!='session'",
         [owner, z.uuid().parse(req.body.id)],
       );
-    else action(s, req.body, seal);
+    else {
+      if (
+        inline &&
+        ["createAgent", "updateAgent"].includes(type) &&
+        req.body.provider &&
+        req.body.provider !== "local"
+      )
+        throw new Problem("A versão hospedada aceita apenas agentes locais.");
+      action(s, req.body, seal);
+      if (inline) refresh(s);
+    }
     await c.query("INSERT INTO events(owner,actor,action) VALUES($1,$2,$3)", [
       owner,
       id,
       type,
     ]);
-    return view(s, email);
+    return present(s, email, scope);
   });
+  if (!inline) await signal();
   res.json({
     ...state,
     accountId: owner,
+    verified: Boolean(res.locals.auth.verified),
+    canMail,
+    inline,
     tokens: scope === "session" ? await listTokens(owner) : [],
   });
 });
@@ -243,5 +331,10 @@ app.use(((e, req, res, next) => {
     res.status(500).json({ error: "Erro interno" });
   }
 }) as express.ErrorRequestHandler);
-await init();
-app.listen(Number(process.env.PORT || 3000), () => console.log("Doze online"));
+export default app;
+if (!process.env.VERCEL) {
+  await init();
+  app.listen(Number(process.env.PORT || 3000), () =>
+    console.log("Doze online"),
+  );
+}

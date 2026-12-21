@@ -1,0 +1,6 @@
+services:
+  db:
+    ports: ["127.0.0.1:${SANDBOX_DB_PORT:-55432}:5432"]
+  app:
+    environment:
+      ENABLE_SANDBOX: "true"

@@ -1,5 +1,6 @@
+import { consentPage } from "./consent.ts";
 import express from "express";
-import { randomBytes } from "node:crypto";
+import { storage, type Database } from "./store.ts";
 import type {
   OAuthServerProvider,
   AuthorizationParams,
@@ -11,69 +12,64 @@ import {
   InvalidTokenError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import {
+  createOAuthMetadata,
   mcpAuthRouter,
   getOAuthProtectedResourceMetadataUrl,
 } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { request } from "./tools.ts";
 
-const key = () => randomBytes(32).toString("hex");
-function cache<T>(ttl: number) {
-  const entries = new Map<string, { value: T; end: number }>();
-  return {
-    put(value: T) {
-      for (const [id, e] of entries)
-        if (e.end <= Date.now()) entries.delete(id);
-      if (entries.size >= 5000)
-        throw new InvalidRequestError("Autorização inválida");
-      const id = key();
-      entries.set(id, { value, end: Date.now() + ttl * 1000 });
-      return id;
-    },
-    get(id: string, consume = false) {
-      const e = entries.get(id);
-      if (consume) entries.delete(id);
-      return e && e.end > Date.now() ? e.value : undefined;
-    },
-  };
-}
-
-export function oauth(app: express.Express, url: string) {
+export function oauth(app: express.Express, url: string, db?: Database) {
+  const cache = storage(url, db);
   const issuerUrl = new URL(url);
   if (issuerUrl.protocol !== "https:" && issuerUrl.hostname !== "localhost")
     throw Error("Use HTTPS");
   const resource = new URL("/mcp", issuerUrl);
-  const allowed = process.env.DOZE_REDIRECT_URIS?.split(",") || [];
+  const allowed = (process.env.DOZE_REDIRECT_URIS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (
+    url !== issuerUrl.origin ||
+    !allowed.length ||
+    allowed.some((s) => new URL(s).protocol !== "https:" || new URL(s).hash)
+  )
+    throw Error("Confira DOZE_ISSUER e DOZE_REDIRECT_URIS");
   type Flow = { client: string; p: AuthorizationParams; scope: string };
-  type Grant = Flow & { token: string };
+  type Grant = Flow & { token: string; family: string };
   const clients = cache<Omit<OAuthClientInformationFull, "client_id">>(
+    "clients",
     86400 * 30,
   );
-  const pending = cache<Flow>(300),
-    codes = cache<Grant>(60),
-    access = cache<Grant>(3600),
-    refresh = cache<Grant>(86400 * 7);
-  function issue(g: Grant) {
+  const pending = cache<Flow>("pending", 300),
+    codes = cache<Grant>("codes", 60),
+    access = cache<Grant>("access", 3600),
+    refresh = cache<Grant>("refresh", 86400 * 7),
+    families = cache<boolean>("families", 86400 * 7);
+  async function issue(g: Grant) {
     return {
       token_type: "Bearer",
-      access_token: "dz_o_" + access.put(g),
-      refresh_token: refresh.put(g),
+      access_token: "dz_o_" + (await access.put(g)),
+      refresh_token: await refresh.put(g),
       expires_in: 3600,
       scope: g.scope,
     };
   }
-  function lookup(token: string) {
-    return token.startsWith("dz_o_") ? access.get(token.slice(5)) : undefined;
+  async function lookup(token: string) {
+    const g = token.startsWith("dz_o_")
+      ? await access.get(token.slice(5))
+      : undefined;
+    return g && (await families.get(g.family)) ? g : undefined;
   }
   const provider: OAuthServerProvider = {
     clientsStore: {
-      getClient(client_id) {
-        const c = clients.get(client_id);
+      async getClient(client_id) {
+        const c = await clients.get(client_id);
         return c ? { ...c, client_id } : undefined;
       },
-      registerClient(c) {
+      async registerClient(c) {
         if (!c.redirect_uris.every((uri) => allowed.includes(uri)))
           throw new InvalidRequestError("Autorização inválida");
-        return { ...c, client_id: clients.put(c) };
+        return { ...c, client_id: await clients.put(c) };
       },
     },
     async authorize(c, p, res) {
@@ -82,34 +78,37 @@ export function oauth(app: express.Express, url: string) {
         (p.resource && p.resource.href !== resource.href)
       )
         throw new InvalidRequestError("Autorização inválida");
-      const scope = p.scopes?.length ? p.scopes.join(" ") : "read";
-      if (!scope.split(" ").every((x) => ["read", "write"].includes(x)))
+      const scope = p.scopes?.length
+        ? [...new Set(["read", ...p.scopes])].join(" ")
+        : "read";
+      if (
+        !scope
+          .split(" ")
+          .every((x) => ["read", "plan", "draft", "execute"].includes(x))
+      )
         throw new InvalidRequestError("Autorização inválida");
-      const nonce = pending.put({ client: c.client_id, p, scope });
+      const nonce = await pending.put({ client: c.client_id, p, scope });
       res.set({
-        "Content-Security-Policy":
-          "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
-        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": `default-src 'none'; style-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`,
+        // Chromium sends Origin: null on POST with no-referrer. Keep the
+        // origin on same-site form submission, without exposing query data.
+        "Referrer-Policy": "strict-origin",
         "Cache-Control": "no-store",
       });
-      res.send(`<!doctype html><meta charset=utf-8><title>Doze</title><h1>Conectar Doze</h1>
-      <p>Destino: ${new URL(p.redirectUri).hostname}</p>
-      <p>Permitir ${scope.includes("write") ? "leitura e alterações, inclusive executar agentes com possível custo" : "somente leitura"} por até 7 dias por renovação. Revogue no app excluindo o token.</p>
-      <form method=post action="/consent"><input type=hidden name=nonce value="${nonce}">
-      <label>Token exclusivo deste cliente <input required type=password name=token autocomplete=off></label>
-      <button>Autorizar</button></form>`);
+      res.send(consentPage(p.redirectUri, nonce, scope.split(" ")));
     },
     async challengeForAuthorizationCode(c, id) {
-      const g = codes.get(id);
+      const g = await codes.get(id);
       if (!g || g.client !== c.client_id)
         throw new InvalidGrantError("Autorização inválida");
       return g.p.codeChallenge;
     },
     async exchangeAuthorizationCode(c, id, _, redirect, r) {
-      const g = codes.get(id, true);
+      const g = await codes.get(id, true);
       if (
         !g ||
         g.client !== c.client_id ||
+        !(await families.get(g.family)) ||
         redirect !== g.p.redirectUri ||
         (r && r.href !== resource.href)
       )
@@ -117,18 +116,25 @@ export function oauth(app: express.Express, url: string) {
       return issue(g);
     },
     async exchangeRefreshToken(c, id, scopes, r) {
-      const g = refresh.get(id, true);
+      const g = await refresh.get(id, true);
       if (
         !g ||
         g.client !== c.client_id ||
+        !(await families.get(g.family)) ||
         (scopes?.length && scopes.join(" ") !== g.scope) ||
         (r && r.href !== resource.href)
       )
         throw new InvalidGrantError("Autorização inválida");
       return issue(g);
     },
+    async revokeToken(c, { token }) {
+      const g = token.startsWith("dz_o_")
+        ? await lookup(token)
+        : await refresh.get(token);
+      if (g?.client === c.client_id) await families.get(g.family, true);
+    },
     async verifyAccessToken(token) {
-      const g = lookup(token);
+      const g = await lookup(token);
       if (!g) throw new InvalidTokenError("Autorização inválida");
       return {
         token,
@@ -138,35 +144,67 @@ export function oauth(app: express.Express, url: string) {
       };
     },
   };
-  app.use(
-    mcpAuthRouter({
-      provider,
-      issuerUrl,
-      resourceServerUrl: resource,
-      scopesSupported: ["read", "write"],
-    }),
-  );
+  const options = {
+    provider,
+    issuerUrl,
+    resourceServerUrl: resource,
+    scopesSupported: ["read", "plan", "draft", "execute"],
+  };
+  // RFC 9207 requires an exact match with the SDK's issuer, including "/".
+  const metadata = createOAuthMetadata(options);
+  app.get("/.well-known/oauth-authorization-server", (_req, res) => {
+    res
+      .set("Access-Control-Allow-Origin", "*")
+      .json({
+        ...metadata,
+        authorization_response_iss_parameter_supported: true,
+      });
+  });
+  // The SDK also redirects validation errors from /authorize.
+  app.use(["/authorize", "/consent"], (_req, res, next) => {
+    const location = res.location.bind(res);
+    res.location = (url: string) => {
+      const target = new URL(url);
+      target.searchParams.set("iss", metadata.issuer);
+      return location(target.href);
+    };
+    next();
+  });
+  app.use(mcpAuthRouter(options));
   app.post(
     "/consent",
     express.urlencoded({ extended: false, limit: "4kb" }),
     async (req, res) => {
-      const flow = pending.get(req.body?.nonce, true);
+      if (req.headers.origin !== issuerUrl.origin) return res.sendStatus(403);
+      const flow = await pending.get(req.body?.nonce, true);
+      if (!flow) return res.sendStatus(403);
+      const next = new URL(flow.p.redirectUri);
+      if (flow.p.state) next.searchParams.set("state", flow.p.state);
+      res.set({
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      });
+      if (req.body.decision === "deny") {
+        next.searchParams.set("error", "access_denied");
+        return res.redirect(303, next.href);
+      }
       const token = req.body?.token;
-      if (
-        !flow ||
-        req.headers.origin !== issuerUrl.origin ||
-        typeof token !== "string"
-      )
-        return res.sendStatus(403);
+      if (typeof token !== "string") return res.sendStatus(403);
       try {
         await request(token);
       } catch {
         return res.status(401).send("Token inválido. Reinicie a conexão.");
       }
-      const next = new URL(flow.p.redirectUri);
-      next.searchParams.set("code", codes.put({ ...flow, token }));
-      if (flow.p.state) next.searchParams.set("state", flow.p.state);
-      res.set("Referrer-Policy", "no-referrer").redirect(303, next.href);
+      const selected = [req.body.allow].flat();
+      flow.scope = flow.scope
+        .split(" ")
+        .filter((k) => k === "read" || selected.includes(k))
+        .join(" ");
+      next.searchParams.set(
+        "code",
+        await codes.put({ ...flow, token, family: await families.put(true) }),
+      );
+      res.redirect(303, next.href);
     },
   );
   return { lookup, metadata: getOAuthProtectedResourceMetadataUrl(resource) };

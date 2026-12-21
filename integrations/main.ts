@@ -1,3 +1,4 @@
+import type { Database } from "./store.ts";
 import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -5,24 +6,25 @@ import { call, tools, server, request } from "./tools.ts";
 import { oauth } from "./oauth.ts";
 import { z } from "zod";
 
-export function app() {
+export function app(db?: Database) {
   const app = createMcpExpressApp({
     allowedHosts: (
       process.env.DOZE_ALLOWED_HOSTS || "localhost,127.0.0.1"
     ).split(","),
   });
   const auth = process.env.DOZE_ISSUER
-    ? oauth(app, process.env.DOZE_ISSUER)
+    ? oauth(app, process.env.DOZE_ISSUER, db)
     : undefined;
   app.post("/mcp", async (req, res) => {
     if (req.headers.origin && req.headers.origin !== process.env.DOZE_ISSUER)
       return res.sendStatus(403);
     const bearer =
       req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1] || "";
-    const grant = auth?.lookup(bearer);
+    const grant = await auth?.lookup(bearer);
     const token = grant?.token ?? bearer;
     try {
-      if (!token || (!grant && bearer.startsWith("dz_o_"))) throw Error();
+      if (!token || (auth && !grant) || (!grant && bearer.startsWith("dz_o_")))
+        throw Error();
       await request(token);
     } catch {
       res.set(
@@ -31,7 +33,7 @@ export function app() {
       );
       return res.sendStatus(401);
     }
-    const mcp = server(token, !!grant && !grant.scope.includes("write"));
+    const mcp = server(token, grant?.scope.split(" "));
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
