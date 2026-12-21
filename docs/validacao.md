@@ -5,7 +5,7 @@ A suíte foi executada em um checkout limpo com Node 24, Docker Compose, Postgre
 | Evidência | Resultado observado |
 | --- | --- |
 | npm run check, build Vite e verificação do MCP | Tipos e compilação passaram |
-| tests/*.test.ts | 11 testes de domínio, planejamento, escopos de contexto, automação e agentes passaram |
+| tests/*.test.ts | 13 testes de domínio, planejamento, escopos de contexto, automação, agentes e sinalização passaram |
 | integrations/test.ts e composio.test.ts | 2 testes passaram. SDK MCP, OAuth com PKCE e armazenamento compartilhado, revogação e titularidade do Instagram |
 | integrations/acceptance.mjs | O SDK leu a semana via stdio. Com a API e o PostgreSQL reais, uma segunda instância MCP trocou o código OAuth, concluiu um compromisso e recebeu 401 após revogação |
 | runtime/test_main.py | 4 testes passaram com SQLite. Aprovação, orçamento, funções, OpenAI e Anthropic simulados |
@@ -18,7 +18,17 @@ A suíte foi executada em um checkout limpo com Node 24, Docker Compose, Postgre
 | Ensaio manual do backup | pg_dump e pg_restore em base temporária preservaram as contagens de 12 contas de teste, 19 checkpoints e um artefato |
 | Vercel protegida | A primeira rota genérica devolveu 404 na API v1. Após adicionar a função específica, /api/health, /api/v1/health e /api/v1/openapi.json responderam 200 |
 
-Os conectores de Gmail, Google Calendar, Instagram, webhooks e provedores de IA usaram chamadas simuladas. Mailpit recebeu os links em rede local. A suíte não prova entrega de e-mail público, faturamento, conexão com contas de ChatGPT ou Claude, entrega de telemetria ao Langfuse ou publicação real. O ambiente protegido da Vercel usa o modo sem worker. O teste completo de cadastro e dos agentes foi realizado no Docker.
+Os conectores de Gmail, Google Calendar, Instagram, webhooks e provedores de IA usaram chamadas simuladas. Mailpit recebeu os links em rede local. A suíte não prova entrega de e-mail público, faturamento, conexão com contas de ChatGPT ou Claude, entrega de telemetria ao Langfuse ou publicação real.
+
+## Publicação de 21 de dezembro de 2026
+
+Com GitHub Actions desativado no repositório, a suíte acima foi executada localmente a partir de um arquivo Git limpo. A aplicação pública usa Vercel, Neon, worker externo e LangGraph. O servidor MCP tem implantação e papel de banco separados. A conta do conector não tem acesso direto à tabela de contas.
+
+- O cadastro, a conclusão de tarefa, o logout, o novo login e a persistência foram verificados no domínio público e no Neon. A tentativa de alterar uma tarefa de outra conta de ensaio retornou 404.
+- No Chromium, em 390 e 1440 px, a tarefa criada na demonstração continuou concluída após recarregar.
+- O cliente de ensaio cancelou e autorizou o OAuth no navegador. Interceptou o retorno localmente, trocou o código com PKCE, executou um agente local pelo MCP e confirmou a aprovação feita no app. Outro agente rodou uma vez pela agenda com a interface fechada.
+- O receptor HTTPS recusou o aviso sem assinatura e aceitou o aviso assinado. O host compartilhado mantém a execução de código arbitrário desativada. O ensaio de sandbox ocorreu em Docker local.
+- As contas de teste foram removidas. O ambiente público está sem SMTP, Composio e Langfuse configurados. O ensaio não usou uma assinatura pessoal de assistente nem chaves pagas.
 
 ## Validação com pessoas
 

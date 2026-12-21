@@ -27,7 +27,7 @@ O script recusa sobrescrever .env. Guarde seus segredos e faça backup do Postgr
 | Opção | Onde acessar | O que esperar |
 | --- | --- | --- |
 | Instalação própria | [Guia de operação](docs/operacao.md) | App, PostgreSQL, LangGraph, worker e MCP. Sandbox e provedores são opcionais |
-| Piloto hospedado | [Doze com Neon](https://doze-2027.vercel.app/) | Dados salvos por conta. A versão publicada pode ser anterior ao PR e funciona sem worker contínuo |
+| Aplicação pública | [Doze com Neon](https://doze-2027.vercel.app/) | Dados por conta, agentes com worker contínuo e [MCP remoto](docs/mcp.md). Sandbox de código desativada |
 | Estudo de interface | [Protótipo](https://doze-design.vercel.app/) e [revisão](https://doze-design.vercel.app/revisao.html) | Exemplos interativos da proposta visual |
 | Primeira demonstração | [Versão original](https://doze-preview-2027.vercel.app/) | Dados temporários na aba |
 

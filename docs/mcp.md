@@ -2,6 +2,12 @@
 
 Crie no Doze um token separado para cada conexão. Comece com leitura. Para desconectar um cliente, exclua o token dele no Doze. A próxima chamada será recusada. Nunca cole o token na conversa.
 
+## Usar a instalação pública
+
+Abra [Doze](https://doze-2027.vercel.app/) e crie o token em Configurações. No assistente, informe `https://doze-mcp-2027.vercel.app/mcp`. O servidor permite os retornos exatos `https://claude.ai/api/mcp/auth_callback` e `https://chatgpt.com/connector_platform_oauth_redirect`. Se o cliente informar outro retorno, o administrador precisará validar e cadastrar a URL completa. Confira o campo `iss` tanto na autorização quanto no cancelamento. Ele deve corresponder ao emissor anunciado na descoberta OAuth.
+
+O assistente usa a própria sessão para conversar e chamar ferramentas. Uma execução solicitada por `run_agent` usa o provedor configurado no agente do Doze. Se escolher um modelo externo, a cobrança da API fica na conta da chave configurada.
+
 ## Preparar o servidor
 
 Use Node 24 e PostgreSQL. Na pasta `integrations`, execute `npm ci`, `npm run check` e `npm test`. Em produção, configure estas variáveis no servidor.

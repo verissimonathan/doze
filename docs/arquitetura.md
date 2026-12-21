@@ -17,6 +17,8 @@ flowchart TB
   Core --> DB[(PostgreSQL)]
   API -->|links de acesso| SMTP
   API -->|vínculo por titular| Composio
+  API -.->|aviso HMAC opcional| Wake[Receptor HTTPS]
+  Wake -.->|arquivo de sinalização| Worker
   Worker[Worker Node] <--> DB
   Worker -->|contexto filtrado| Runtime[FastAPI + Pydantic]
   Runtime --> Graph[LangGraph]

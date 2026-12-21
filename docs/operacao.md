@@ -65,3 +65,20 @@ docker compose exec -T db psql -U doze -d doze_ensaio -c 'select count(*) from a
 ```
 
 Mantenha o dump fora do Git. Preserve também o volume SQLite em instalações antigas. A mudança para PostgreSQL não transfere checkpoints SQLite anteriores. Conclua revisões antigas na versão anterior antes de mudar. Para reverter o app use o commit anterior com a mesma chave e valide a compatibilidade dos dados. Nunca restaure um dump sobre produção sem avaliar gravações posteriores.
+
+## Reduzir consultas ao Neon em períodos ociosos
+
+Por padrão o worker consulta o banco a cada intervalo. A instalação pública usa o modo opcional de sinalização. A API confirma a transação e envia um POST vazio para `WAKE_URL`. O serviço em `server/wake.ts` aceita somente `/wake` com timestamp de até um minuto e HMAC válido. O único dado gravado no volume é o instante do aviso. O serviço não recebe tokens de usuários, dados do plano ou credenciais do banco.
+
+Para instalar em um único host com proxy HTTPS e Docker, gere um segredo dedicado de 32 bytes aleatórios em hexadecimal. Configure o mesmo `WAKE_SECRET` na aplicação e no ambiente do receptor. Guarde o valor fora do Git. Em Swarm, monte um segredo e passe seu caminho em `WAKE_SECRET_FILE`. Ajuste o dono do volume para o usuário node da imagem.
+
+```sh
+docker volume create doze-cloud-signals
+docker build -t doze-wake -f server/Dockerfile.wake server
+docker run --rm -u root -v doze-cloud-signals:/signals doze-wake chown node:node /signals
+docker run -d --restart unless-stopped --name doze-wake --read-only \
+  -e WAKE_SECRET -v doze-cloud-signals:/signals -p 127.0.0.1:8088:8080 doze-wake
+docker compose -f compose.cloud.yaml -f compose.wake.yaml up -d --build --wait runtime worker
+```
+
+Encaminhe somente POST /wake pelo proxy para a porta local 8088. Use uma URL HTTPS completa com esse caminho em WAKE_URL na aplicação. Mantenha os relógios sincronizados. Uma chamada sem assinatura deve receber 403. Uma chamada válida recebe 204. O worker lê a data de modificação do arquivo a cada segundo. Ao acordar, obtém o lock no banco e recalcula o próximo horário considerando os fusos das contas. O banco continua sendo a fonte da fila. Se o aviso se perder, a verificação periódica pode atrasar até uma hora. Para voltar à consulta frequente, recrie o worker sem o segundo arquivo Compose e remova WAKE_URL da aplicação.
