@@ -37,6 +37,11 @@ services:
       retries: 20
   app:
     <<: *app
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
     ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
   worker:
     <<: *app

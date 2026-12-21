@@ -10,7 +10,18 @@ services:
       interval: 2s
       timeout: 3s
       retries: 20
+  mcp:
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3100/.well-known/oauth-protected-resource/mcp').then(r=>process.exit(r.ok?0:1))"]
+      interval: 2s
+      timeout: 4s
+      retries: 15
   app:
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 2s
+      timeout: 4s
+      retries: 15
     build: .
     environment:
       VERCEL: "1"
