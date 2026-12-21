@@ -14,9 +14,10 @@ npm --prefix web run build
 npm --prefix integrations run check
 npm --prefix integrations test
 CHROMIUM=/caminho/para/chromium sh tests/acceptance.sh
+CHROMIUM=/caminho/para/chromium sh tests/hosted.sh
 ```
 
-O último comando precisa de Docker e de um checkout sem .env. Ele instala uma instância temporária nas portas de loopback 3717, 3718, 5717 e 8717, reinicia o runtime e remove os próprios volumes no fim. Os testes usam exemplos sem custo. Não conecte provedores reais no CI.
+Os dois últimos comandos precisam de Docker e de um checkout sem .env. O primeiro instala uma instância temporária nas portas de loopback 3717, 3718, 5717 e 8717, reinicia o runtime e remove os próprios volumes no fim. O segundo verifica o consentimento e a execução em segundo plano nas portas locais 3817 e 3818. Os testes usam exemplos sem custo. Não conecte provedores reais no CI.
 
 Para contribuir com um agente, adicione uma entrada em [templates.ts](web/templates.ts) e o ícone correspondente em [Agents.tsx](web/Agents.tsx). Escolha uma função existente, descreva o resultado esperado e conceda o mínimo de leituras. Para propor uma nova função, inclua o contrato em TypeScript e Python, um exemplo local e uma avaliação com falha esperada. Evite nomes reais e conteúdo privado.
 

@@ -13,6 +13,7 @@ A suíte foi executada em um checkout limpo com Node 24, Docker Compose, Postgre
 | tests/smoke.mjs com TEST_RESTART=1 | Autorização, escopos, revogação, exportação e importação. Worker e LangGraph reiniciaram durante a revisão e retomaram a mesma execução no PostgreSQL |
 | tests/browser.mjs | Em 1440 e 390 px, criação pela interface, conclusão via MCP e persistência após recarregar |
 | tests/studio.mjs | Nos dois tamanhos, temas claro e escuro, escolha de modelo, execução, aprovação, bloco de tempo e painel de conexões |
+| tests/hosted.mjs | Topologia cloud local, cancelamento e autorização no Chromium, execução via MCP, aprovação no app e agendamento com a interface fechada |
 | tests/release.mjs | SMTP local, confirmação, link de uso único, senha e controle de sessão. Evidência, gatilho, repasse e decisão obsoleta. Artefato por conta, limites de CPU, saída, escrita e rede em contêineres Python e Node |
 | Ensaio manual do backup | pg_dump e pg_restore em base temporária preservaram as contagens de 12 contas de teste, 19 checkpoints e um artefato |
 | Vercel protegida | A primeira rota genérica devolveu 404 na API v1. Após adicionar a função específica, /api/health, /api/v1/health e /api/v1/openapi.json responderam 200 |

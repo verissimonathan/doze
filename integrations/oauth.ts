@@ -1,3 +1,4 @@
+import { consentPage } from "./consent.ts";
 import express from "express";
 import { storage, type Database } from "./store.ts";
 import type {
@@ -87,28 +88,13 @@ export function oauth(app: express.Express, url: string, db?: Database) {
         throw new InvalidRequestError("Autorização inválida");
       const nonce = await pending.put({ client: c.client_id, p, scope });
       res.set({
-        "Content-Security-Policy":
-          "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
-        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": `default-src 'none'; style-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`,
+        // Chromium sends Origin: null on POST with no-referrer. Keep the
+        // origin on same-site form submission, without exposing query data.
+        "Referrer-Policy": "strict-origin",
         "Cache-Control": "no-store",
       });
-      res.send(`<!doctype html><meta charset=utf-8><title>Doze</title><h1>Conectar Doze</h1>
-      <p>Destino: ${new URL(p.redirectUri).hostname}</p>
-      <p>Leitura de metas, compromissos e execuções por até 7 dias. Exclua o token no Doze para revogar.</p>
-      <form method=post action="/consent"><input type=hidden name=nonce value="${nonce}">
-      ${Object.entries({
-        plan: "Alterar planejamento",
-        draft: "Criar rascunhos",
-        execute: "Executar agentes, com possível custo",
-      })
-        .filter(([k]) => scope.split(" ").includes(k))
-        .map(
-          ([k, v]) =>
-            `<label><input type=checkbox name=allow value="${k}">${v}</label><br>`,
-        )
-        .join("")}
-      <label>Token exclusivo deste cliente <input required type=password name=token autocomplete=off></label>
-      <button>Autorizar</button></form>`);
+      res.send(consentPage(p.redirectUri, nonce, scope.split(" ")));
     },
     async challengeForAuthorizationCode(c, id) {
       const g = await codes.get(id);
@@ -169,14 +155,21 @@ export function oauth(app: express.Express, url: string, db?: Database) {
     "/consent",
     express.urlencoded({ extended: false, limit: "4kb" }),
     async (req, res) => {
+      if (req.headers.origin !== issuerUrl.origin) return res.sendStatus(403);
       const flow = await pending.get(req.body?.nonce, true);
+      if (!flow) return res.sendStatus(403);
+      const next = new URL(flow.p.redirectUri);
+      if (flow.p.state) next.searchParams.set("state", flow.p.state);
+      res.set({
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      });
+      if (req.body.decision === "deny") {
+        next.searchParams.set("error", "access_denied");
+        return res.redirect(303, next.href);
+      }
       const token = req.body?.token;
-      if (
-        !flow ||
-        req.headers.origin !== issuerUrl.origin ||
-        typeof token !== "string"
-      )
-        return res.sendStatus(403);
+      if (typeof token !== "string") return res.sendStatus(403);
       try {
         await request(token);
       } catch {
@@ -187,13 +180,11 @@ export function oauth(app: express.Express, url: string, db?: Database) {
         .split(" ")
         .filter((k) => k === "read" || selected.includes(k))
         .join(" ");
-      const next = new URL(flow.p.redirectUri);
       next.searchParams.set(
         "code",
         await codes.put({ ...flow, token, family: await families.put(true) }),
       );
-      if (flow.p.state) next.searchParams.set("state", flow.p.state);
-      res.set("Referrer-Policy", "no-referrer").redirect(303, next.href);
+      res.redirect(303, next.href);
     },
   );
   return { lookup, metadata: getOAuthProtectedResourceMetadataUrl(resource) };

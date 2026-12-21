@@ -40,3 +40,9 @@ Aprovações e publicações ficam no aplicativo. Clientes com suporte a recurso
 O código PKCE S256 expira em 60 segundos e o acesso em uma hora. A renovação é rotativa e a autorização dura até sete dias. O cliente pode chamar `/revoke` com seu token de acesso ou renovação para encerrar a autorização inteira. O registro dura 30 dias. Os registros são cifrados com AES-256-GCM. A troca da chave exige reconectar os clientes.
 
 Em caso de 401, confira a validade do token pessoal e reconecte. Para 403, confira permissões, Host e origem. Se o registro falhar, compare o callback completo com a lista permitida. O teste de contrato usa o SDK, API simulada e PostgreSQL embarcado. A aceitação local adicional usa a API real e PostgreSQL 17, troca de instância e o transporte stdio. Valide ainda o domínio real em cada cliente antes de liberar o acesso.
+
+## Do formulário ao worker
+
+O teste [hosted.mjs](../tests/hosted.mjs) abre o consentimento no Chromium, cancela uma solicitação e autoriza a seguinte. O servidor exige que Origin corresponda ao emissor. A resposta HTML usa Referrer-Policy strict-origin para preservar a origem no POST sem incluir os parâmetros de autorização. A resposta de redirecionamento usa no-referrer. No primeiro ensaio, usar no-referrer já no formulário fez o Chromium enviar uma origem nula e a conexão terminou em 403. O teste do SDK enviava manualmente o cabeçalho e não detectava a diferença.
+
+O cliente de ensaio troca o código por uma credencial, fecha o navegador, dispara um agente por MCP e consulta o resultado. A sessão do app aprova a execução. Em seguida o worker executa um segundo agente pela agenda sem que a interface esteja aberta. A montagem usa compose.cloud.yaml com um banco descartável e um processo Node que executa o mesmo handler da Vercel em modo EXTERNAL_WORKER. O retorno OAuth aponta para um endereço interceptado localmente pelo Playwright.

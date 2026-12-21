@@ -22,3 +22,4 @@ jobs:
       - run: |
           export CHROMIUM="$(command -v google-chrome)"
           sh tests/acceptance.sh
+          sh tests/hosted.sh
