@@ -12,6 +12,7 @@ import {
   InvalidTokenError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import {
+  createOAuthMetadata,
   mcpAuthRouter,
   getOAuthProtectedResourceMetadataUrl,
 } from "@modelcontextprotocol/sdk/server/auth/router.js";
@@ -143,14 +144,33 @@ export function oauth(app: express.Express, url: string, db?: Database) {
       };
     },
   };
-  app.use(
-    mcpAuthRouter({
-      provider,
-      issuerUrl,
-      resourceServerUrl: resource,
-      scopesSupported: ["read", "plan", "draft", "execute"],
-    }),
-  );
+  const options = {
+    provider,
+    issuerUrl,
+    resourceServerUrl: resource,
+    scopesSupported: ["read", "plan", "draft", "execute"],
+  };
+  // RFC 9207 requires an exact match with the SDK's issuer, including "/".
+  const metadata = createOAuthMetadata(options);
+  app.get("/.well-known/oauth-authorization-server", (_req, res) => {
+    res
+      .set("Access-Control-Allow-Origin", "*")
+      .json({
+        ...metadata,
+        authorization_response_iss_parameter_supported: true,
+      });
+  });
+  // The SDK also redirects validation errors from /authorize.
+  app.use(["/authorize", "/consent"], (_req, res, next) => {
+    const location = res.location.bind(res);
+    res.location = (url: string) => {
+      const target = new URL(url);
+      target.searchParams.set("iss", metadata.issuer);
+      return location(target.href);
+    };
+    next();
+  });
+  app.use(mcpAuthRouter(options));
   app.post(
     "/consent",
     express.urlencoded({ extended: false, limit: "4kb" }),

@@ -1,3 +1,4 @@
+import { marker, waitForSignal } from "./wake.ts";
 import { deliver } from "./automation.ts";
 import nodemailer from "nodemailer";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -6,7 +7,7 @@ import { pool, init, edit, open } from "./db.ts";
 import { publish } from "./composio.ts";
 import { find, clock } from "./domain.ts";
 import { permitted } from "./agentContext.ts";
-import { schedule, notify } from "./scheduler.ts";
+import { nextCheck, schedule, notify } from "./scheduler.ts";
 const mail = process.env.SMTP_URL
   ? nodemailer.createTransport(process.env.SMTP_URL)
   : null;
@@ -180,7 +181,11 @@ async function processAccount(owner: string, email: string) {
   });
 }
 let initialized = false;
+const wakeFile = process.env.WAKE_FILE;
+const interval = Math.max(500, Number(process.env.WORKER_INTERVAL_MS) || 3000);
 while (true) {
+  const previous = wakeFile ? await marker(wakeFile) : 0;
+  let delay = interval;
   try {
     if (!initialized) {
       await init();
@@ -201,12 +206,22 @@ while (true) {
         const { rows } = await pool.query(
           "SELECT id,email,verified FROM accounts",
         );
+        let failed = false;
         for (const row of rows)
           try {
             await processAccount(row.id, row.verified ? row.email : "");
           } catch {
+            failed = true;
             console.error("Erro de processamento de conta");
           }
+        if (wakeFile && !failed) {
+          const spaces = await pool.query("SELECT space FROM accounts");
+          const now = new Date();
+          delay = spaces.rows.reduce(
+            (n, { space }) => Math.min(n, nextCheck(space, now)),
+            3600000,
+          );
+        }
       }
     } finally {
       try {
@@ -219,5 +234,7 @@ while (true) {
   } catch {
     console.error("Conexão do worker indisponível");
   }
-  await sleep(Math.max(500, Number(process.env.WORKER_INTERVAL_MS) || 3000));
+  if (wakeFile)
+    await waitForSignal(wakeFile, previous, Math.max(interval, delay));
+  else await sleep(interval);
 }

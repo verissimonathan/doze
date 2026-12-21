@@ -43,6 +43,14 @@ test("consentimento, PKCE, escopo e revogação", async (t) => {
     service.close();
   });
   let base = "http://localhost:" + (service.address() as AddressInfo).port;
+  const metadata = await (
+    await fetch(base + "/.well-known/oauth-authorization-server")
+  ).json();
+  assert.equal(metadata.authorization_response_iss_parameter_supported, true);
+  const discovery = await (
+    await fetch(base + "/.well-known/oauth-protected-resource/mcp")
+  ).json();
+  assert.deepEqual(discovery.authorization_servers, [metadata.issuer]);
   const reg = await fetch(base + "/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -57,6 +65,22 @@ test("consentimento, PKCE, escopo e revogação", async (t) => {
   const code_challenge = createHash("sha256")
     .update(code_verifier)
     .digest("base64url");
+  const invalid = await fetch(
+    base +
+      "/authorize?" +
+      new URLSearchParams({
+        client_id,
+        redirect_uri,
+        response_type: "code",
+        code_challenge,
+        code_challenge_method: "S256",
+        scope: "unknown",
+      }),
+    { redirect: "manual" },
+  );
+  const failure = new URL(invalid.headers.get("location")!);
+  assert.ok(failure.searchParams.get("error"));
+  assert.equal(failure.searchParams.get("iss"), metadata.issuer);
   const html = await (
     await fetch(
       base +
@@ -79,6 +103,10 @@ test("consentimento, PKCE, escopo e revogação", async (t) => {
     headers: { Origin: process.env.DOZE_ISSUER },
     body: new URLSearchParams({ nonce, token: "personal", allow: "draft" }),
   });
+  assert.equal(
+    new URL(consent.headers.get("location")!).searchParams.get("iss"),
+    metadata.issuer,
+  );
   const code = new URL(consent.headers.get("location")!).searchParams.get(
     "code",
   )!;

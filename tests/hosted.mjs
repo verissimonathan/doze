@@ -69,6 +69,7 @@ try {
   await page.waitForURL(redirect_uri + "**");
   const denied = new URL(page.url()).searchParams;
   assert.equal(denied.get("state"), state);
+  assert.equal(denied.get("iss"), metadata.authorization_servers[0]);
   assert.equal(denied.get("error"), "access_denied");
   assert.equal(denied.has("code"), false);
   await page.goto(issuer + "/authorize?" + query);

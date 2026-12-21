@@ -1,3 +1,4 @@
+import { signal } from "./wake.ts";
 import { artifacts } from "./artifacts.ts";
 import { configure, connect, connections } from "./automation.ts";
 import { access, canMail } from "./access.ts";
@@ -196,6 +197,7 @@ app.post("/api/automate", async (req, res) => {
   if (req.body.channel === "gmail" && !res.locals.auth.verified)
     throw new Problem("Confirme o e-mail antes de enviar.");
   await edit(res.locals.auth.owner, async (s) => configure(s, req.body));
+  await signal();
   res.json({ ok: true });
 });
 app.post("/api/logout", async (_req, res) => {
@@ -303,6 +305,7 @@ app.post("/api/actions", async (req, res) => {
     ]);
     return present(s, email, scope);
   });
+  if (!inline) await signal();
   res.json({
     ...state,
     accountId: owner,
